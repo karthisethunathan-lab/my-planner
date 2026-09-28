@@ -1,0 +1,43 @@
+{
+  "firestore": {
+    "rules": "firestore.rules"
+  },
+  "functions": [
+    {
+      "codebase": "default",
+      "source": "functions"
+    }
+  ],
+  "hosting": {
+    "site": "monthlyplanner",
+    "public": "dist",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**",
+      "**/*.apk"
+    ],
+    "rewrites": [
+      {
+        "source": "/api/createSubscription",
+        "function": "createSubscription"
+      },
+      {
+        "source": "/api/razorpayWebhook",
+        "function": "razorpayWebhook"
+      },
+      {
+        "source": "/api/cancelSubscription",
+        "function": "cancelSubscription"
+      },
+      {
+        "source": "/api/aiCoach",
+        "function": "aiCoach"
+      },
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  }
+}

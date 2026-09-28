@@ -1,0 +1,11 @@
+{
+  "appId": "com.karthick.monthlyplanner",
+  "appName": "Monthly Planner",
+  "webDir": "dist",
+  "plugins": {
+    "Keyboard": {
+      "resize": "body",
+      "style": "DARK"
+    }
+  }
+}
