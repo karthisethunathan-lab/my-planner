@@ -3730,7 +3730,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                         Sync your habits, progress, and daily routine on the go. Download and install our Android app package directly.
                       </div>
                       <a 
-                        href="/monthlyplanner.apk?v=2" 
+                        href="https://github.com/karthisethunathan-lab/my-planner/releases/download/v1.0.0/monthlyplanner.apk" 
                         download="monthlyplanner.apk"
                         style={{
                           display: 'inline-flex',
