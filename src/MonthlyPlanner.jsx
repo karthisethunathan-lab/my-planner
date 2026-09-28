@@ -13,6 +13,7 @@ import './MonthlyPlanner.css';
 import PrivacyPolicy from './legal/PrivacyPolicy';
 import HeatmapCalendar from './HeatmapCalendar';
 import MiniWidget from './MiniWidget';
+import { syncHabitsToNativeWidget, checkAndSyncPendingWidgetToggles } from './widgetBridge';
 import { Capacitor } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { App } from '@capacitor/app';
@@ -500,6 +501,22 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       updateStatusBar();
     }
   }, [isDarkMode]);
+
+  // Sync habits and progress to native Android home screen widget whenever they change
+  useEffect(() => {
+    if (Capacitor.isNativePlatform() && !viewingUser) {
+      syncHabitsToNativeWidget(goals, progress);
+    }
+  }, [goals, progress, viewingUser]);
+
+  // Check for and apply any habit toggles performed directly on the Android home screen widget
+  useEffect(() => {
+    if (Capacitor.isNativePlatform() && user && user.uid && !viewingUser) {
+      checkAndSyncPendingWidgetToggles(user, db, (key, newState) => {
+        setProgress(prev => ({ ...prev, [key]: newState }));
+      });
+    }
+  }, [user, viewingUser]);
 
   useEffect(() => {
     if (Capacitor.isNativePlatform()) {
@@ -3730,7 +3747,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                         Sync your habits, progress, and daily routine on the go. Download and install our Android app package directly.
                       </div>
                       <a 
-                        href="https://github.com/karthisethunathan-lab/my-planner/releases/download/v1.0.0/monthlyplanner.apk" 
+                        href="https://github.com/karthisethunathan-lab/my-planner/releases/download/v1.1.0/monthlyplanner.apk" 
                         download="monthlyplanner.apk"
                         style={{
                           display: 'inline-flex',
