@@ -3125,25 +3125,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
 
           <button
             onClick={() => {
-              setShowMiniWidget(prev => !prev);
-              setIsMenuOpen(false);
-            }}
-            className="menu-nav-link-btn"
-            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
-          >
-            <span>📌 Habit Widget</span>
-            <span style={{
-              fontSize: '11px', fontWeight: '700', padding: '2px 6px', borderRadius: '4px',
-              backgroundColor: showMiniWidget ? 'rgba(16,185,129,0.15)' : 'transparent',
-              color: showMiniWidget ? '#10b981' : '#64748b',
-              border: `1px solid ${showMiniWidget ? '#10b981' : 'transparent'}`
-            }}>
-              {showMiniWidget ? 'ON' : 'OFF'}
-            </span>
-          </button>
-
-          <button
-            onClick={() => {
               if (!isPremium) {
                 triggerPremiumBlockGate("Dark Theme is a Premium Feature. Upgrade to customize your planner appearance and unlock dark mode!");
               } else {
