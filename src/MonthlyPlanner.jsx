@@ -2026,7 +2026,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       setIsLoading(true);
 
       // 1. Call Firebase Cloud Function (via Hosting Proxy) to create a subscription mandate on Razorpay
-      const response = await fetch('/api/createSubscription', {
+      let response = await fetch('/api/createSubscription', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -2037,9 +2037,34 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         })
       });
 
+      // Handle transient 429 or 503 cold-starts with automatic retry
+      if (!response.ok && (response.status === 429 || response.status === 503)) {
+        await new Promise(r => setTimeout(r, 2000));
+        response = await fetch('/api/createSubscription', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            planTier: selectedBillingPeriod,
+            userUid: user.uid
+          })
+        });
+      }
+
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error || `HTTP error ${response.status}`);
+        let friendlyErr = errorData.error;
+        if (!friendlyErr) {
+          if (response.status === 429) {
+            friendlyErr = "Payment server is warming up. Please try again in a few seconds.";
+          } else if (response.status === 503 || response.status === 500) {
+            friendlyErr = "Payment service is temporarily undergoing maintenance. Please try again shortly.";
+          } else {
+            friendlyErr = `HTTP error ${response.status}`;
+          }
+        }
+        throw new Error(friendlyErr);
       }
 
       const resultData = await response.json();
@@ -2794,9 +2819,10 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                 type="button"
                 className="btn-modal-save primary-paywall-checkout-trigger"
                 onClick={executeRazorpayPremiumCheckout}
-                style={{ width: '100%', height: '36px', fontSize: '13px', fontWeight: 'bold', background: '#f48c24', borderColor: '#f48c24', borderRadius: '6px', cursor: 'pointer' }}
+                disabled={isLoading}
+                style={{ width: '100%', height: '36px', fontSize: '13px', fontWeight: 'bold', background: '#f48c24', borderColor: '#f48c24', borderRadius: '6px', cursor: isLoading ? 'not-allowed' : 'pointer', opacity: isLoading ? 0.7 : 1 }}
               >
-                🚀 Start Premium Membership
+                {isLoading ? "⏳ Opening Checkout..." : "🚀 Start Premium Membership"}
               </button>
               {!trialActivationDate && (
                 <button
@@ -3760,7 +3786,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                         Sync your habits, progress, and daily routine on the go. Download and install our Android app package directly.
                       </div>
                       <a 
-                        href="https://github.com/karthisethunathan-lab/my-planner/releases/download/v1.2.0/monthlyplanner.apk" 
+                        href="https://github.com/karthisethunathan-lab/my-planner/releases/download/v1.3.0/monthlyplanner.apk" 
                         download="monthlyplanner.apk"
                         style={{
                           display: 'inline-flex',

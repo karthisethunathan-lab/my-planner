@@ -6,6 +6,10 @@
     "Keyboard": {
       "resize": "body",
       "style": "DARK"
+    },
+    "FirebaseAuthentication": {
+      "skipNativeAuth": false,
+      "providers": ["google.com"]
     }
   }
 }

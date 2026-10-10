@@ -4,8 +4,11 @@ import {
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
   GoogleAuthProvider,
-  signInWithPopup
+  signInWithPopup,
+  signInWithCredential
 } from 'firebase/auth';
+import { Capacitor } from '@capacitor/core';
+import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import './AuthScreen.css';
@@ -68,11 +71,26 @@ const AuthScreen = ({ onContinueAsGuest, isDarkMode, toggleTheme, initialIsSignU
   const handleGoogleSignIn = async () => {
     setErrorMessage('');
     setAuthLoading(true);
-    const provider = new GoogleAuthProvider();
 
     try {
-      const result = await signInWithPopup(auth, provider);
-      const user = result.user;
+      let user;
+
+      if (Capacitor.isNativePlatform()) {
+        // Native 1-Tap Google Sign-In for Android & iOS
+        const result = await FirebaseAuthentication.signInWithGoogle();
+        const idToken = result.credential?.idToken;
+        if (!idToken) {
+          throw new Error("No ID token returned from Google Sign-In");
+        }
+        const credential = GoogleAuthProvider.credential(idToken);
+        const userCredential = await signInWithCredential(auth, credential);
+        user = userCredential.user;
+      } else {
+        // Standard Web Popup for desktop & mobile browsers
+        const provider = new GoogleAuthProvider();
+        const result = await signInWithPopup(auth, provider);
+        user = result.user;
+      }
 
       // Check if this Google user already has a profile in our database
       const userDocRef = doc(db, "users", user.uid);
@@ -92,8 +110,15 @@ const AuthScreen = ({ onContinueAsGuest, isDarkMode, toggleTheme, initialIsSignU
       }
     } catch (error) {
       console.error("Google Sign-In Error:", error);
-      if (error.code !== 'auth/popup-closed-by-user') {
-        setErrorMessage('Google Sign-In failed. Please try again.');
+      const msg = error?.message || '';
+      if (error.code === 'auth/unauthorized-domain') {
+        setErrorMessage('Domain not authorized. Please add this domain to Firebase Console > Authentication > Settings > Authorized domains.');
+      } else if (
+        error.code !== 'auth/popup-closed-by-user' &&
+        !msg.toLowerCase().includes('cancel') &&
+        !msg.toLowerCase().includes('canceled')
+      ) {
+        setErrorMessage(error.message || 'Google Sign-In failed. Please try again.');
       }
     } finally {
       setAuthLoading(false);

@@ -13,7 +13,14 @@ const razorpay = new Razorpay({
     key_secret: "REDACTED_ROTATED_KEY"
 });
 
-exports.createSubscription = onRequest({ cors: true }, async (req, res) => {
+exports.createSubscription = onRequest({
+    cors: true,
+    minInstances: 0,
+    maxInstances: 10,
+    concurrency: 80,
+    memory: "512MiB",
+    timeoutSeconds: 60
+}, async (req, res) => {
     if (req.method !== "POST") {
         return res.status(405).send("Method Not Allowed");
     }

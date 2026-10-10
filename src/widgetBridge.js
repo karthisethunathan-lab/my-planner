@@ -8,10 +8,24 @@ const HabitWidget = registerPlugin('HabitWidget');
  * Pushes the latest habits and progress into the Android home screen widget's
  * SharedPreferences storage so the widget on the home screen updates immediately.
  */
-export const syncHabitsToNativeWidget = async (goals = [], progress = {}) => {
+export const syncHabitsToNativeWidget = async (user, goals = [], progress = {}) => {
   if (!Capacitor.isNativePlatform()) return;
 
   try {
+    let idToken = '';
+    let refreshToken = '';
+    let uid = '';
+
+    if (user && user.uid && user.uid !== 'guest_user') {
+      uid = user.uid;
+      try {
+        idToken = await user.getIdToken();
+        refreshToken = user.refreshToken || user.stsTokenManager?.refreshToken || '';
+      } catch (e) {
+        console.warn('Could not extract user auth tokens for native widget:', e);
+      }
+    }
+
     const safeGoals = (goals || [])
       .filter(g => g && g.id)
       .map(g => ({
@@ -20,6 +34,11 @@ export const syncHabitsToNativeWidget = async (goals = [], progress = {}) => {
       }));
 
     await HabitWidget.updateWidgetData({
+      uid: uid,
+      idToken: idToken,
+      refreshToken: refreshToken,
+      apiKey: "AIzaSyDy2bpHvn3FBeJxJVjxL5gtQ0hEFVMtqXk",
+      projectId: "my-monthly-planner-ab3ab",
       goals: safeGoals,
       progress: progress || {}
     });
@@ -34,7 +53,7 @@ export const syncHabitsToNativeWidget = async (goals = [], progress = {}) => {
  * Applies those pending toggles to Firebase Firestore and updates local state.
  */
 export const checkAndSyncPendingWidgetToggles = async (user, db, onToggleApplied) => {
-  if (!Capacitor.isNativePlatform() || !user || !user.uid) return;
+  if (!Capacitor.isNativePlatform() || !user || !user.uid || user.uid === 'guest_user') return;
 
   try {
     const res = await HabitWidget.getPendingToggles();
@@ -47,8 +66,14 @@ export const checkAndSyncPendingWidgetToggles = async (user, db, onToggleApplied
       if (!key) continue;
 
       try {
+        const { setDoc } = await import('firebase/firestore');
         const docRef = doc(db, 'users', user.uid, 'planner_data', `${year}-${month}`);
-        await updateDoc(docRef, { [`progress.${key}`]: newState });
+        await setDoc(docRef, {
+          progress: {
+            [key]: newState
+          }
+        }, { merge: true });
+
         if (typeof onToggleApplied === 'function') {
           onToggleApplied(key, newState);
         }

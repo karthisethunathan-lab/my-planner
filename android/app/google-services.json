@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "187056949459",
+    "project_id": "my-monthly-planner-ab3ab",
+    "storage_bucket": "my-monthly-planner-ab3ab.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:187056949459:android:909bda10aaeacee2396c26",
+        "android_client_info": {
+          "package_name": "com.karthick.monthlyplanner"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "187056949459-ac2p9c57al92se364mtufmo1u7mrltnd.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD9n_pbEPSJqP4vcVwpMUzWLWEGl0scoRk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "187056949459-ac2p9c57al92se364mtufmo1u7mrltnd.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
