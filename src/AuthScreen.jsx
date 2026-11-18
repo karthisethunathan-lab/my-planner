@@ -273,6 +273,20 @@ const AuthScreen = ({ onContinueAsGuest, isDarkMode, toggleTheme, initialIsSignU
             </button>
           </p>
         </div>
+
+        <div style={{ marginTop: '16px', paddingTop: '12px', borderTop: '1px solid rgba(255,255,255,0.08)', textAlign: 'center', fontSize: '11.5px', color: '#64748b' }}>
+          <span>Part of the </span>
+          <a
+            href="https://www.fireapps.in"
+            target="_blank"
+            rel="noopener"
+            style={{ color: '#ff6b00', fontWeight: '700', textDecoration: 'none' }}
+            title="FIREAPPS — Modern Web Applications, SaaS & Digital Products"
+          >
+            🔥 FIREAPPS
+          </a>
+          <span> Ecosystem</span>
+        </div>
       </div>
     </div>
   );

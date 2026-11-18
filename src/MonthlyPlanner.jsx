@@ -5522,10 +5522,31 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         </>
       )}
 
-      <div className="workspace-trust-footer" style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '24px 0 12px 0', marginTop: '20px', borderTop: `1px solid ${isDarkMode ? '#1e293b' : '#e2e8f0'}` }}>
+      <div className="workspace-trust-footer" style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '24px 0 16px 0', marginTop: '20px', borderTop: `1px solid ${isDarkMode ? '#1e293b' : '#e2e8f0'}` }}>
         <p style={{ fontSize: '12px', color: '#64748b', margin: 0 }}>
           © {new Date().getFullYear()} Monthly Planner. All rights reserved. Secured via 128-bit Encryption.
         </p>
+        <div style={{ marginTop: '6px', fontSize: '12px', color: '#64748b', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px', flexWrap: 'wrap' }}>
+          <span>Part of the</span>
+          <a
+            href="https://www.fireapps.in"
+            target="_blank"
+            rel="noopener"
+            style={{
+              color: '#ff6b00',
+              fontWeight: '700',
+              textDecoration: 'none',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+              letterSpacing: '0.3px'
+            }}
+            title="FIREAPPS — Modern Web Applications, SaaS & Digital Products"
+          >
+            🔥 FIREAPPS
+          </a>
+          <span>Ecosystem</span>
+        </div>
         <div style={{ display: 'flex', justifyContent: 'center', flexDirection: 'column', gap: '4px', marginTop: '8px' }}>
           <div>
             <button type="button" onClick={() => setIsLegalModalOpen(true)} style={{ background: 'none', border: 'none', color: '#207585', fontSize: '12px', cursor: 'pointer', fontWeight: '600', textDecoration: 'underline' }}>
