@@ -17,35 +17,35 @@ const PrivacyPolicy = ({ isOpen, onClose, isDarkMode }) => {
           <section style={{ marginBottom: '20px' }}>
             <h3 style={{ color: '#207585', margin: '0 0 6px 0', fontSize: '16px', fontWeight: '700' }}>1. Data Storage & Personal Workspace Architecture</h3>
             <p style={{ margin: 0 }}>
-              Your metric records are entirely yours. Every single habit entry, calendar checkbox matrix coordinate, reason log note, and checklist daily task item is securely bound to your account using industry-standard protocols. Data streams are completely isolated inside an encrypted instance via Google Cloud Firestore, meaning no other registered users can read your personal workspace profile parameters unless you explicitly authorize a friend request.
+              Your metric records are entirely yours. Every single habit entry, calendar checkbox matrix coordinate, reason log note, and checklist daily task item is securely bound to your private account using industry-standard protocols. Data streams are completely isolated inside an encrypted instance via Google Cloud Firestore, meaning your personal workspace profile and habit data are 100% private and accessible only by you.
             </p>
           </section>
 
           <section style={{ marginBottom: '20px' }}>
-            <h3 style={{ color: '#207585', margin: '0 0 6px 0', fontSize: '16px', fontWeight: '700' }}>2. AI Coach & Long-Term Goal Processing</h3>
+            <h3 style={{ color: '#207585', margin: '0 0 6px 0', fontSize: '16px', fontWeight: '700' }}>2. Habit Metrics & Offline-First Data Isolation</h3>
             <p style={{ margin: 0 }}>
-              When you use our AI Coach / Long-Term Goal Planner, the goal description you provide is processed dynamically. When the AI is triggered, your goal context is securely transmitted to Google Gemini API to analyze milestones, strategic plans, and generate concrete daily checklist tasks. To protect your identity, no personal profile indicators (such as your email address, username, or Firebase user ID) are ever shared with the AI processor.
+              All habit statistics, streak calculations, monthly completion rates, and daily schedules are processed directly within your client workspace and synced securely to your private database. We do not transmit your habit names, routines, or reflection notes to external machine learning models or third-party AI processors, ensuring complete privacy and fast offline-first responsiveness.
             </p>
           </section>
 
           <section style={{ marginBottom: '20px' }}>
-            <h3 style={{ color: '#207585', margin: '0 0 6px 0', fontSize: '16px', fontWeight: '700' }}>3. Social Connections & Progress Sharing Visibility</h3>
+            <h3 style={{ color: '#207585', margin: '0 0 6px 0', fontSize: '16px', fontWeight: '700' }}>3. Private Workspace & Zero Third-Party Tracking</h3>
             <p style={{ margin: 0 }}>
-              The friend system is completely opt-in and client-controlled. By sending or accepting a friend request, you grant the authorized user read-only permission to view your progress board, including your current habits, check-in records, streaks, and reason notes. Friends can never modify, add, or delete any data within your workspace. You can revoke this shared visibility at any time by unfriending the user.
+              Monthly Planner operates as a clean, distraction-free personal habit dashboard. There are no public user profiles, social directories, or third-party advertising tracking scripts. We never sell, rent, or trade your personal routines or behavioral data to third-party data brokers or advertisers.
             </p>
           </section>
 
           <section style={{ marginBottom: '20px' }}>
-            <h3 style={{ color: '#207585', margin: '0 0 6px 0', fontSize: '16px', fontWeight: '700' }}>4. Device Integrity & Media Security</h3>
+            <h3 style={{ color: '#207585', margin: '0 0 6px 0', fontSize: '16px', fontWeight: '700' }}>4. Data Encryption & Account Security</h3>
             <p style={{ margin: 0 }}>
-              We do not store your images or raw device photo library contents on our backend servers. When you change your local avatar thumbnail using our profile layout controls, the data is processed completely inside your browser's client-side memory using compressed Base64 text string buffers. This ensures absolute protection from unauthorized cross-border server breaches.
+              Authentication is handled through Firebase Authentication and Google OAuth using industry-standard token-based credentials. All communications between your device and cloud storage utilize HTTPS and SSL/TLS encryption in transit and AES-256 encryption at rest. Profile avatars are generated securely or linked via your verified authentication provider with zero device image library access required.
             </p>
           </section>
 
           <section style={{ marginBottom: '20px' }}>
             <h3 style={{ color: '#207585', margin: '0 0 6px 0', fontSize: '16px', fontWeight: '700' }}>5. Premium Subscription Pricing Transparency</h3>
             <p style={{ margin: 0 }}>
-              Our Premium Workspace upgrade operates on a voluntary, transparent recurring subscription framework. The Monthly Plan is priced at a promotional rate of <strong>₹19/month</strong> (standard pricing: ₹79/month), and the Yearly Plan is priced at a promotional rate of <strong>₹129/year</strong> (standard pricing: ₹799/year). Activating either tier completely removes the free-tier limitation architecture, granting your profile infinite concurrent habit entries, shared tracking partner loops, and extensive daily checklists.
+              Our Premium Workspace upgrade operates on a voluntary, transparent recurring subscription framework. The Monthly Plan is priced at a promotional rate of <strong>₹19/month</strong> (standard pricing: ₹79/month), and the Yearly Plan is priced at a promotional rate of <strong>₹129/year</strong> (standard pricing: ₹799/year). Activating either tier completely removes the free-tier limitation architecture, granting your profile infinite concurrent habit entries, advanced performance analytics, and extensive daily checklists.
             </p>
           </section>
 

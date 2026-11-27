@@ -383,15 +383,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   const [confettiParticles, setConfettiParticles] = useState([]);
   const [microConfetti, setMicroConfetti] = useState([]);
   const [isGoalModalOpen, setIsGoalModalOpen] = useState(false);
-
-  const [showFriendsSubMenu, setShowFriendsSubMenu] = useState(false);
-  const [isAddFriendModalOpen, setIsAddFriendModalOpen] = useState(false);
-  const [friendSearchInput, setFriendSearchInput] = useState('');
-  const [friendRequests, setFriendRequests] = useState([]);
-  const [friendsList, setFriendsList] = useState([]);
   const [showNotifications, setShowNotifications] = useState(false);
-  const [confirmFriendModal, setConfirmFriendModal] = useState({ show: false, request: null });
-  const [alreadyFriendsUser, setAlreadyFriendsUser] = useState(null);
 
   const [currentActiveView, setCurrentActiveView] = useState('matrix');
   const [dailyTasks, setDailyTasks] = useState([]);
@@ -440,15 +432,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   const [levelUpLevel, setLevelUpLevel] = useState(null);
   const [dashboardVisualView, setDashboardVisualView] = useState('rings');
   const [yearlyCompletionData, setYearlyCompletionData] = useState({});
-  const [aiCoachReport, setAiCoachReport] = useState('');
-  const [aiCoachLoading, setAiCoachLoading] = useState(false);
-  const [aiCoachLoadingStep, setAiCoachLoadingStep] = useState('');
-  const [aiLongTermGoal, setAiLongTermGoal] = useState('');
-  const [aiSuggestedTasks, setAiSuggestedTasks] = useState([]);
-  const [selectedSuggestedTasks, setSelectedSuggestedTasks] = useState([]);
-  const [aiGoalReport, setAiGoalReport] = useState('');
-  const [aiGoalLoading, setAiGoalLoading] = useState(false);
-  const [aiGoalLoadingStep, setAiGoalLoadingStep] = useState('');
   const [isPaywallOpen, setIsPaywallOpen] = useState(false);
   const [paywallReason, setPaywallReason] = useState('');
   const [selectedBillingPeriod, setSelectedBillingPeriod] = useState('monthly');
@@ -663,8 +646,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       setEditUsername(activeAccountName);
       setEditDob(pData.dob || '');
       setEditProfilePic(pData.profilePic || 'https://api.dicebear.com/7.x/bottts/svg?seed=Guest');
-      setFriendRequests([]);
-      setFriendsList([]);
       setSystemAlertLogs([]);
       setDailyTasks(pData.dailyTasks || []);
       setSubscriptionDetails({
@@ -692,7 +673,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       let loadedNotes = {};
       let loadedLockState = false;
       let hasDoc = false;
-      let loadedAiLongTermGoal = '';
 
       if (guestPlannerStr) {
         try {
@@ -701,7 +681,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
           loadedProgress = data.progress || {};
           loadedNotes = data.reasonNotes || {};
           loadedLockState = data.isLocked || false;
-          loadedAiLongTermGoal = data.aiLongTermGoal || '';
           hasDoc = true;
         } catch (e) {}
       }
@@ -711,7 +690,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         setProgress(loadedProgress);
         setReasonNotes(loadedNotes);
         setIsMonthLocked(loadedLockState);
-        setAiLongTermGoal(loadedAiLongTermGoal);
         setIsLoading(false);
       } else {
         const fallbackDefaults = [
@@ -750,8 +728,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         setEditUsername(activeAccountName);
         setEditDob(pData.dob || '');
         setEditProfilePic(pData.profilePic || 'https://api.dicebear.com/7.x/bottts/svg?seed=default');
-        setFriendRequests(pData.friendRequests || []);
-        setFriendsList(pData.friends || []);
         setSystemAlertLogs(pData.systemAlertLogs || []);
         setDailyTasks(pData.dailyTasks || []);
         setWorkoutSchedule(pData.workoutTrackerSchedule || {});
@@ -808,7 +784,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       let loadedProgress = {};
       let loadedNotes = {};
       let loadedLockState = false;
-      let loadedAiLongTermGoal = '';
 
       if (matrixSnap.exists()) {
         const data = matrixSnap.data();
@@ -816,7 +791,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         loadedProgress = data.progress || {};
         loadedNotes = data.reasonNotes || {};
         loadedLockState = data.isLocked || false;
-        loadedAiLongTermGoal = data.aiLongTermGoal || '';
       } else {
         documentNeedsInheritance = true;
       }
@@ -826,7 +800,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         setProgress(loadedProgress);
         setReasonNotes(loadedNotes);
         setIsMonthLocked(loadedLockState);
-        setAiLongTermGoal(loadedAiLongTermGoal);
         setIsLoading(false);
       } else {
         if (viewingUser) {
@@ -987,90 +960,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     return false;
   };
 
-  const handleSendFriendRequest = async (e) => {
-    e.preventDefault();
-    if (!friendSearchInput.trim() || !user) return;
-
-    try {
-      const searchTerm = friendSearchInput.trim();
-      let q = query(collection(db, "users"), where("email", "==", searchTerm));
-      let snap = await getDocs(q);
-      if (snap.empty) { q = query(collection(db, "users"), where("username", "==", searchTerm)); snap = await getDocs(q); }
-
-      if (!snap.empty) {
-        const targetUser = snap.docs[0];
-        const targetData = targetUser.data();
-        const targetUsername = resolveProfileName(targetData);
-
-        if (targetUser.id === user.uid) { showAlert("You cannot add yourself."); return; }
-        if (friendsList.some(f => (f.uid === targetUser.id || f.user === targetUser.id))) { setAlreadyFriendsUser(targetUsername); return; }
-
-        await updateDoc(doc(db, "users", targetUser.id), {
-          friendRequests: arrayUnion({ uid: user.uid, username: userDataProfile.username, email: user.email || 'No Email' })
-        });
-        showAlert(`Request sent to ${targetUsername}!`);
-        setIsAddFriendModalOpen(false); setFriendSearchInput(''); setIsMenuOpen(false);
-      } else { showAlert("User not found."); }
-    } catch (err) { 
-      console.error(err); 
-      showAlert("Failed to send friend request: " + (err.message || err));
-    }
-  };
-
-  const handleConfirmFriendship = async () => {
-    const req = confirmFriendModal.request;
-    if (!req || !user) return;
-    try {
-      const parsedFriendName = req.username || req.name || "Santhosh Kumar";
-      const updatedFriendObject = { uid: req.uid, user: req.uid, username: parsedFriendName, email: req.email };
-
-      await updateDoc(userProfileRef, {
-        friends: arrayUnion(updatedFriendObject),
-        friendRequests: arrayRemove(req)
-      });
-
-      try {
-        await updateDoc(doc(db, "users", req.uid), {
-          friends: arrayUnion({ uid: user.uid, user: user.uid, username: userDataProfile.username, email: user.email || 'No Email' }),
-          systemAlertLogs: arrayUnion({ id: Date.now().toString(), text: `${userDataProfile.username} accepted your friend request!`, timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })
-        });
-      } catch (e) { console.warn("Cross-network notification sync handled.", e); }
-
-      setConfirmFriendModal({ show: false, request: null });
-    } catch (err) { console.error(err); }
-  };
-
-  const handleUnfriendUser = async (targetFriend, event) => {
-    event.stopPropagation();
-    if (!user || !targetFriend) return;
-    const confirmChoice = await showConfirm(`Are you sure you want to remove ${targetFriend.username || "this friend"} from your network tracking?`);
-    if (!confirmChoice) return;
-
-    try {
-      await updateDoc(userProfileRef, { friends: arrayRemove(targetFriend) });
-      try {
-        const friendUid = targetFriend.uid || targetFriend.user;
-        if (friendUid) {
-          const matchingFriendNodeRef = doc(db, "users", friendUid);
-          const selfSnapshotObj = friendsList.find(f => (f.uid === user.uid || f.user === user.uid)) || { uid: user.uid, username: userDataProfile.username, email: user.email || 'No Email' };
-          const selfSnapshotObj1 = { uid: user.uid, username: userDataProfile.username, email: user.email || 'No Email' };
-          const selfSnapshotObj2 = { user: user.uid, username: userDataProfile.username, email: user.email || 'No Email' };
-          const selfSnapshotObj3 = { uid: user.uid, user: user.uid, username: userDataProfile.username, email: user.email || 'No Email' };
-          await updateDoc(matchingFriendNodeRef, {
-            friends: arrayRemove(selfSnapshotObj, selfSnapshotObj1, selfSnapshotObj2, selfSnapshotObj3),
-            systemAlertLogs: arrayUnion({
-              id: Date.now().toString(),
-              text: `${userDataProfile.username} removed you from their friends list.`,
-              timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-            })
-          });
-        }
-      } catch (innerErr) { console.warn("Remote sync warning.", innerErr); }
-      if (viewingUser && (viewingUser.uid === targetFriend.uid || viewingUser.uid === targetFriend.user)) handleNavigateHome();
-      showAlert("Friend profile removed successfully.");
-    } catch (err) { console.error("Unfriend sync error:", err); }
-  };
-
   const handleClearSystemAlertLogs = async () => {
     try { updateDoc(userProfileRef, { systemAlertLogs: [] }); } catch (err) { console.error(err); }
   };
@@ -1170,64 +1059,16 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   };
 
   const handleInspectUser = (u) => {
-    const friendUid = u.uid || u.user;
-    if (!friendUid) {
+    const targetUid = u.uid || u.user;
+    if (!targetUid) {
       console.error("Inspect user failed: no uid/user property found", u);
       return;
     }
-    const mappedFriendNode = { uid: friendUid, username: resolveProfileName(u), email: u.email, xp: u.xp || 0 };
-    setViewingUser(mappedFriendNode); setCurrentActiveView('matrix'); setShowUserDirectory(false); setIsMenuOpen(false);
+    const mappedUserNode = { uid: targetUid, username: resolveProfileName(u), email: u.email, xp: u.xp || 0 };
+    setViewingUser(mappedUserNode); setCurrentActiveView('matrix'); setShowUserDirectory(false); setIsMenuOpen(false);
   };
 
-  const compressImage = (file, callback) => {
-    const reader = new FileReader();
-    reader.readAsDataURL(file);
-    reader.onload = (event) => {
-      const img = new Image();
-      img.src = event.target.result;
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        const MAX_WIDTH = 300;
-        const MAX_HEIGHT = 300;
-        let width = img.width;
-        let height = img.height;
 
-        if (width > height) {
-          if (width > MAX_WIDTH) {
-            height *= MAX_WIDTH / width;
-            width = MAX_WIDTH;
-          }
-        } else {
-          if (height > MAX_HEIGHT) {
-            width *= MAX_HEIGHT / height;
-            height = MAX_HEIGHT;
-          }
-        }
-
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, width, height);
-
-        const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.7);
-        callback(compressedDataUrl);
-      };
-    };
-  };
-
-  const handleLocalImageUpload = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      if (file.size > 600000) { 
-        showAlert("File under 600KB please.", "File Too Large", "warning"); 
-        e.target.value = ""; 
-        return; 
-      }
-      compressImage(file, (compressedResult) => {
-        setEditProfilePic(compressedResult);
-      });
-    }
-  };
 
   const handleSaveProfile = async (e) => {
     e.preventDefault(); setProfileSaving(true);
@@ -1964,8 +1805,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         goals: updatedGoals,
         progress: updatedProgress,
         reasonNotes: currentNotes,
-        isLocked: updatedLockState,
-        aiLongTermGoal: aiLongTermGoal
+        isLocked: updatedLockState
       }));
       saveGuestProfile({
         lastConfiguredGoals: updatedGoals.map(g => ({ id: g.id, name: g.name, frequencyType: g.frequencyType, frequencyValue: g.frequencyValue }))
@@ -1977,8 +1817,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         goals: updatedGoals, 
         progress: updatedProgress, 
         reasonNotes: currentNotes, 
-        isLocked: updatedLockState,
-        aiLongTermGoal: aiLongTermGoal
+        isLocked: updatedLockState
       }, { merge: true });
       await updateDoc(userProfileRef, {
         lastConfiguredGoals: updatedGoals.map(g => ({ id: g.id, name: g.name, frequencyType: g.frequencyType, frequencyValue: g.frequencyValue }))
@@ -2154,278 +1993,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       showAlert("⚠️ Failed to activate trial. Please try again.", "Trial Activation Failed", "error");
     } finally {
       setIsLoading(false);
-    }
-  };
-
-  const generateLocalCoachReport = (habits) => {
-    if (!habits || habits.length === 0) {
-      return `### 🤖 Coach Summary\nWelcome to your Personal AI Habit Coach! I noticed you don't have any habits configured for this month. \n\n### 💡 Recommendation\nTo begin your growth journey, I suggest adding at least 1 or 2 small habits. Start with something simple like:\n* **⏰ Drink water in the morning** (Every day)\n* **📚 Read 10 pages** (Daily)\n\nOnce you add your habits and begin checking them off, I will be able to analyze your performance and provide customized tips!`;
-    }
-
-    let bestHabit = habits[0];
-    let worstHabit = habits[0];
-    let totalChecks = 0;
-
-    habits.forEach(h => {
-      totalChecks += h.checkedCount;
-      const hPct = parseFloat(h.completionRate);
-      const bestPct = parseFloat(bestHabit.completionRate);
-      const worstPct = parseFloat(worstHabit.completionRate);
-
-      if (hPct > bestPct) bestHabit = h;
-      if (hPct < worstPct) worstHabit = h;
-    });
-
-    const overallPct = habits.length > 0 ? Math.round(habits.reduce((acc, h) => acc + parseFloat(h.completionRate), 0) / habits.length) : 0;
-
-    let coachRating = "";
-    let coachFeedback = "";
-    if (overallPct >= 80) {
-      coachRating = "Elite Performer 🏆";
-      coachFeedback = "Your consistency is outstanding! You are demonstrating excellent habit integration. Keep maintaining this level of focus to achieve permanent lifestyle changes.";
-    } else if (overallPct >= 50) {
-      coachRating = "Steady Progress Builder 📈";
-      coachFeedback = "You are doing solid work! You have established a foundation, but there is some variance in your execution. Work on eliminating friction points for your lagging habits.";
-    } else {
-      coachRating = "Habit Kick-Starter 🌱";
-      coachFeedback = "You are in the building phase. It is completely normal to experience friction at the beginning. Focus on showing up, even if it is just a tiny effort, to build the mental pathway.";
-    }
-
-    let laggingStrategy = "";
-    if (worstHabit.checkedCount === 0) {
-      laggingStrategy = `Your habit **${worstHabit.name}** has 0 check-ins this month. This indicates significant friction or a lack of triggers. \n* **Strategy:** Use *Habit Stacking*. Place this habit immediately after a pre-existing anchor routine. For example: *'Right after I brew my morning coffee (anchor), I will do 5 minutes of ${worstHabit.name.replace(/[^\w\s]/g, '').trim()} (new habit)'*.`;
-    } else {
-      laggingStrategy = `Your habit **${worstHabit.name}** is currently at a ${worstHabit.completionRate} completion rate.\n* **Strategy:** Implement *Time Blocking*. Schedule a fixed, non-negotiable 10-minute window in your calendar specifically for this activity. Reduce the friction by preparing your environment the night before (e.g. setting out your workout clothes, opening the coding editor, or leaving your book on your pillow).`;
-    }
-
-    const reportMarkdown = `# 🤖 AI Coach Report: ${months[selectedMonth]} ${selectedYear}\n\n### 📊 Performance Rank: **${coachRating}**\n\n### 1. Coach Summary\n${coachFeedback}\nYour overall habit compliance score for this month is **${overallPct}%** across **${habits.length}** active routines, with a total of **${totalMonthCompleted}** checklist check-ins recorded.\n\n### 2. 💪 Key Strengths\n* **Top Performer:** Your most consistent routine is **${bestHabit.name}** with a **${bestHabit.completionRate}** execution pace!\n* **Best Streak:** Your longest streak for a single habit is **${maxOverallStreak} days**! Maintaining streaks trains your brain to make the routine automatic. Excellent work.\n\n### 3. 📈 Growth Opportunities\n* **Lagging Habit:** The routine requiring attention is **${worstHabit.name}** (currently at **${worstHabit.completionRate}**).\n* **Actionable Advice:**\n  ${laggingStrategy}\n* **Frequency Adjustment:** If this habit feels too heavy, consider reducing the weekly targets (e.g., from Daily to 3 times a week) to build confidence first, then scale up.\n\n### 4. ⚡ Actionable 7-Day Challenge\nI challenge you to complete **${worstHabit.name}** at least **3 times** over the next 7 days. Focus entirely on showing up and starting, even if you only do it for 2 minutes. Once you start, momentum will carry you forward!\n`;
-    return reportMarkdown;
-  };
-
-  const saveLongTermGoalToDb = async (goalText) => {
-    if (viewingUser) return;
-    if (isGuest) {
-      const storageKey = `guest_planner_data_${selectedYear}_${selectedMonth}`;
-      const dataStr = localStorage.getItem(storageKey);
-      if (dataStr) {
-        try {
-          const parsed = JSON.parse(dataStr);
-          parsed.aiLongTermGoal = goalText;
-          localStorage.setItem(storageKey, JSON.stringify(parsed));
-        } catch (e) {}
-      } else {
-        localStorage.setItem(storageKey, JSON.stringify({
-          goals: [],
-          progress: {},
-          reasonNotes: {},
-          isLocked: false,
-          aiLongTermGoal: goalText
-        }));
-      }
-      return;
-    }
-    try {
-      await setDoc(docRef, { aiLongTermGoal: goalText }, { merge: true });
-    } catch (err) { console.error("Error saving long term goal:", err); }
-  };
-
-  const generateLocalSuggestedTasks = (goal) => {
-    const lower = (goal || '').toLowerCase();
-    const tasks = [];
-    if (lower.includes('earn') || lower.includes('money') || lower.includes('monetiz') || lower.includes('sell') || lower.includes('market') || lower.includes('social') || lower.includes('media') || lower.includes('traffic') || lower.includes('ads') || lower.includes('business') || lower.includes('product') || lower.includes('influencer') || lower.includes('video') || lower.includes('sales') || lower.includes('customer') || lower.includes('website') || lower.includes('tiktok') || lower.includes('instagram') || lower.includes('youtube') || lower.includes('promote') || lower.includes('brand')) {
-      tasks.push('Create a promotional video for social media');
-      tasks.push('Contact 5 influencers for outreach/collaboration');
-      tasks.push('Post a tutorial, teaser, or update on social channels');
-      tasks.push('Optimize website landing page call-to-action');
-      tasks.push('Analyze traffic and visitor conversion metrics');
-    } else if (lower.includes('code') || lower.includes('program') || lower.includes('develop') || lower.includes('tech') || lower.includes('learn') || lower.includes('comput')) {
-      tasks.push('Write React code for 45 minutes');
-      tasks.push('Read 1 programming technical article');
-      tasks.push('Push code changes to GitHub repository');
-    } else if (lower.includes('run') || lower.includes('marathon') || lower.includes('cardio') || lower.includes('jog')) {
-      tasks.push('Run 5K at an easy pace');
-      tasks.push('Perform 15 minutes of dynamic stretching');
-      tasks.push('Drink 3 liters of water throughout the day');
-    } else if (lower.includes('fit') || lower.includes('workout') || lower.includes('gym') || lower.includes('weight') || lower.includes('exercis') || lower.includes('train')) {
-      tasks.push('Complete strength training workout session');
-      tasks.push('Log all meals and calculate protein intake');
-      tasks.push('Get 8 hours of deep restorative sleep');
-    } else if (lower.includes('health') || lower.includes('diet') || lower.includes('eat') || lower.includes('water') || lower.includes('nutrit')) {
-      tasks.push('Cook and eat a healthy home-prepared meal');
-      tasks.push('Drink 8 glasses of pure water');
-      tasks.push('Avoid processed snacks and refined sugars');
-    } else if (lower.includes('read') || lower.includes('book') || lower.includes('study') || lower.includes('exam') || lower.includes('academic') || lower.includes('class')) {
-      tasks.push('Read 20 pages of selected book');
-      tasks.push('Complete 1 hour of focused study block');
-      tasks.push('Review study notes and flashcards');
-    } else if (lower.includes('meditat') || lower.includes('mindful') || lower.includes('mental') || lower.includes('calm') || lower.includes('peace') || lower.includes('breath') || lower.includes('stress')) {
-      tasks.push('Practice mindfulness meditation for 10 minutes');
-      tasks.push('Write down 3 things you are grateful for');
-      tasks.push('Power down all electronic screens 1 hour before bed');
-    } else if (lower.includes('job') || lower.includes('career') || lower.includes('interview') || lower.includes('resume') || lower.includes('hired') || lower.includes('apply') || lower.includes('portfolio')) {
-      tasks.push('Apply to 3 relevant job openings');
-      tasks.push('Update resume or LinkedIn profile details');
-      tasks.push('Practice mock interview questions for 30 minutes');
-    } else if (lower.includes('write') || lower.includes('paint') || lower.includes('draw') || lower.includes('music') || lower.includes('art') || lower.includes('creative') || lower.includes('novel') || lower.includes('song') || lower.includes('design')) {
-      tasks.push('Write 500 words of creative draft content');
-      tasks.push('Practice sketching, drawing, or painting for 30 minutes');
-      tasks.push('Brainstorm and outline 3 creative project concepts');
-    } else if (lower.includes('save') || lower.includes('invest') || lower.includes('finance') || lower.includes('budget') || lower.includes('stock') || lower.includes('expense') || lower.includes('debt')) {
-      tasks.push('Log all financial transactions for today');
-      tasks.push('Review investment portfolio or savings allocations');
-      tasks.push('Research one asset or personal finance strategy');
-    } else {
-      tasks.push('Work on primary goal for 30 minutes');
-      tasks.push('Write down today\'s top 3 priorities');
-      tasks.push('Review this week\'s accomplishments and progress');
-    }
-    return tasks;
-  };
-
-  const handleAnalyzeGoal = async () => {
-    if (!isPremium) {
-      triggerPremiumBlockGate("Unlocks your Personal AI Habit Coach and advanced analytics.");
-      return;
-    }
-    if (!aiLongTermGoal.trim()) {
-      showAlert("Please enter a long-term goal first so the AI can analyze it!", "Goal Input Required", "info");
-      return;
-    }
-
-    setAiGoalLoading(true);
-    setAiGoalReport('');
-    setAiSuggestedTasks([]);
-    setSelectedSuggestedTasks([]);
-
-    const steps = [
-      "Deconstructing long-term goal...",
-      "Analyzing psychological milestones...",
-      "Mapping daily behavioral loops...",
-      "Consulting AI cognitive patterns..."
-    ];
-
-    for (let idx = 0; idx < steps.length; idx++) {
-      setAiGoalLoadingStep(steps[idx]);
-      await new Promise(resolve => setTimeout(resolve, 800));
-    }
-
-    try {
-      const response = await fetch('/api/aiCoach', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          userUid: safeUserId,
-          longTermGoal: aiLongTermGoal,
-          analysisType: 'goal'
-        })
-      });
-
-      if (!response.ok) {
-        throw new Error(`Server returned status ${response.status}`);
-      }
-
-      const data = await response.json();
-      if (data && data.report) {
-        setAiGoalReport(data.report);
-        if (data.suggestedTasks && Array.isArray(data.suggestedTasks)) {
-          setAiSuggestedTasks(data.suggestedTasks);
-        } else {
-          setAiSuggestedTasks([]);
-        }
-      } else {
-        throw new Error("No analysis returned in response.");
-      }
-    } catch (err) {
-      console.warn("Gemini Cloud Function failed or unavailable. Falling back to local analytical engine...", err);
-      const localGoalReport = `### 🎯 Goal Alignment Analysis\n\nI have processed your goal: **"${aiLongTermGoal}"**.\n\nTo achieve this long-term aspiration, it is critical to break it down into tiny, low-friction daily actions. Consistent repetition is the key to form permanent neurological pathways.\n\nI have compiled a list of recommended tasks below based on your goal keywords to help get you started. Select the ones you'd like to track in your daily tasks checklist.`;
-      setAiGoalReport(localGoalReport);
-      const fallbackTasks = generateLocalSuggestedTasks(aiLongTermGoal);
-      setAiSuggestedTasks(fallbackTasks);
-    } finally {
-      setAiGoalLoading(false);
-    }
-  };
-
-  const handleAnalyzeProgress = async () => {
-    if (!isPremium) {
-      triggerPremiumBlockGate("Unlocks your Personal AI Habit Coach and advanced analytics.");
-      return;
-    }
-
-    setAiCoachLoading(true);
-    setAiCoachReport('');
-
-    const steps = [
-      "Scanning matrix cells...",
-      "Calculating streaks & consistency rates...",
-      "Analyzing daily checklist pacing...",
-      "Generating coach recommendations..."
-    ];
-
-    for (let idx = 0; idx < steps.length; idx++) {
-      setAiCoachLoadingStep(steps[idx]);
-      await new Promise(resolve => setTimeout(resolve, 900));
-    }
-
-    const habitsSummary = safeGoals.map(goal => {
-      const keyPrefix = `${selectedYear}-${selectedMonth}-${goal.id}-`;
-      const checkedDays = daysArray.filter(day => progress[`${keyPrefix}${day}`]).length;
-      let targetDays = daysInMonth;
-      if (goal.frequencyType === 'weekly') targetDays = Math.round(goal.frequencyValue * (daysInMonth / 7));
-      else if (goal.frequencyType === 'monthly') targetDays = goal.frequencyValue;
-      else if (goal.frequencyType === 'alternate') targetDays = Math.ceil(daysInMonth / 2);
-      
-      const pct = targetDays > 0 ? Math.round((checkedDays / targetDays) * 100) : 0;
-      return {
-        name: goal.name,
-        frequency: `${goal.frequencyValue}x / ${goal.frequencyType}`,
-        checkedCount: checkedDays,
-        completionRate: `${Math.min(100, pct)}%`,
-        streak: goalStreaks[goal.id] || 0
-      };
-    });
-
-    const habitsPayload = {
-      month: months[selectedMonth],
-      year: selectedYear,
-      habits: habitsSummary,
-      overallCompletionPercentage: `${completionPercentage}%`,
-      totalCheckedUnits: totalMonthCompleted,
-      maxStreak: maxOverallStreak
-    };
-
-    try {
-      const response = await fetch('/api/aiCoach', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          habitsData: habitsPayload,
-          userUid: safeUserId,
-          longTermGoal: aiLongTermGoal,
-          analysisType: 'progress'
-        })
-      });
-
-      if (!response.ok) {
-        throw new Error(`Server returned status ${response.status}`);
-      }
-
-      const data = await response.json();
-      if (data && data.report) {
-        setAiCoachReport(data.report);
-      } else {
-        throw new Error("No report content in response.");
-      }
-    } catch (err) {
-      console.warn("Gemini Cloud Function failed or unavailable. Falling back to local analytical engine...", err);
-      const localReport = generateLocalCoachReport(habitsSummary);
-      setAiCoachReport(localReport);
-    } finally {
-      setAiCoachLoading(false);
     }
   };
 
@@ -2758,9 +2325,9 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px 10px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>✨ Infinite Habits & Matrix</div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>📊 Advanced charts & Trends</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>🤖 Personal AI Habit Coach</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>🏋️ Workout Tracker</div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>✅ Daily Tasks & Checklist</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>👥 Social Sharing & Friends</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>🌙 Dark Mode & Themes</div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontWeight: 'bold', color: '#f48c24' }}>📱 Android Mobile App</div>
               </div>
             </div>
@@ -2913,19 +2480,12 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         <div className="top-bar-right-side">
           <div className="notification-bell-wrapper" onClick={() => setShowNotifications(!showNotifications)}>
             <span className="bell-icon">🔔</span>
-            {(friendRequests.length + systemAlertLogs.length) > 0 && (
-              <span className="notification-badge">{friendRequests.length + systemAlertLogs.length}</span>
+            {systemAlertLogs.length > 0 && (
+              <span className="notification-badge">{systemAlertLogs.length}</span>
             )}
 
             {showNotifications && (
               <div className="notifications-dropdown">
-                {friendRequests.filter(r => r).map(req => (
-                  <div className="notification-item" key={req.uid}>
-                    <p><strong>{req.username || req.name || "Santhosh Kumar"}</strong> requested to add you as their friend.</p>
-                    <button className="btn-accept-friend" onClick={(e) => { e.stopPropagation(); setConfirmFriendModal({ show: true, request: req }); setShowNotifications(false); }}>Accept</button>
-                  </div>
-                ))}
-
                 {systemAlertLogs.slice().reverse().map(alertLog => (
                   <div className="notification-item system-history-log-item" key={alertLog.id}>
                     <p style={{ color: '#475569', fontSize: '12px' }}>{alertLog.text}</p>
@@ -2933,7 +2493,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                   </div>
                 ))}
 
-                {friendRequests.length === 0 && systemAlertLogs.length === 0 && (
+                {systemAlertLogs.length === 0 && (
                   <p className="empty-notification-text">No new notifications</p>
                 )}
 
@@ -2968,7 +2528,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
               {viewingUser ? `Viewing: ${viewingUser.username} 🔍` : `Welcome, ${userDataProfile.username} 👋`}
             </h2>
             <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: '#64748b' }}>
-              {viewingUser ? `Inspecting friend activity and habits matrix` : `Manage your habits, goals and progress`}
+              {viewingUser ? `Inspecting user activity and habits matrix` : `Manage your habits, goals and progress`}
             </p>
           </div>
 
@@ -3019,7 +2579,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         <div className="menu-dropdown-drawer">
           <button onClick={handleNavigateHome} className="menu-nav-link-btn">📊 My Matrix</button>
           <button onClick={() => { setCurrentActiveView('badges'); setIsMenuOpen(false); }} className="menu-nav-link-btn">🏆 My Badges</button>
-          <button onClick={() => { setCurrentActiveView('aiCoach'); setIsMenuOpen(false); }} className="menu-nav-link-btn">🤖 AI Habit Coach</button>
           {isPremium ? (
             <button
               onClick={() => {
@@ -3042,36 +2601,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
             >
               ⭐ Go Premium
             </button>
-          )}
-
-          <button
-            onClick={() => {
-              if (!isPremium) {
-                triggerPremiumBlockGate("Social network tracking and sharing requires a Premium upgrade.");
-              } else {
-                setShowFriendsSubMenu(!showFriendsSubMenu);
-              }
-            }}
-            className="menu-nav-link-btn"
-            style={{ display: 'flex', justifyContent: 'space-between', opacity: !isPremium ? 0.75 : 1 }}
-          >
-            <span>👥 Friends {!isPremium && '🔒'}</span>
-            <span>{showFriendsSubMenu ? '▲' : '▼'}</span>
-          </button>
-
-          {showFriendsSubMenu && isPremium && (
-            <div className="submenu-drawer-container">
-              <button onClick={() => { setIsAddFriendModalOpen(true); setIsMenuOpen(false); }} className="submenu-link-btn highlight-submenu-btn">➕ Add Friends</button>
-              {friendsList.length === 0 && <p className="empty-submenu-text">No friends added yet.</p>}
-              {friendsList.filter(f => f).map(friend => (
-                <div className="submenu-friend-row-item" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }} key={friend.uid || friend.user}>
-                  <button onClick={() => handleInspectUser(friend)} className="submenu-link-btn" style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    👤 {friend.username || friend.name || "Santhosh Kumar"}
-                  </button>
-                  <button onClick={(e) => handleUnfriendUser(friend, e)} style={{ background: 'none', border: 'none', color: '#ef4444', fontSize: '13px', cursor: 'pointer', padding: '0 8px', fontWeight: 'bold' }}>✕</button>
-                </div>
-              ))}
-            </div>
           )}
 
           <button
@@ -3149,16 +2678,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
           >
             {isGuest ? '🔑 Sign In / Register' : '🚪 Log Out'}
           </button>
-        </div>
-      )}
-
-      {alreadyFriendsUser && (
-        <div className="profile-modal-overlay" style={{ zIndex: 9999 }}>
-          <div className="profile-modal-card" style={{ maxWidth: '350px', textAlign: 'center' }}>
-            <h3 style={{ marginTop: 0, color: isDarkMode ? '#f8fafc' : '#0f172a' }}>Notice</h3>
-            <p style={{ margin: '20px 0', fontSize: '15px', color: isDarkMode ? '#cbd5e1' : '#475569', lineHeight: '1.5' }}>You and <strong>{alreadyFriendsUser}</strong> are already friends!</p>
-            <div className="modal-action-buttons-wrapper" style={{ display: 'flex', justifyContent: 'center' }}><button type="button" className="btn-modal-save" style={{ width: '100%' }} onClick={() => { setAlreadyFriendsUser(null); setIsAddFriendModalOpen(false); setFriendSearchInput(''); }}>Okay</button></div>
-          </div>
         </div>
       )}
 
@@ -3356,43 +2875,14 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         </div>
       )}
 
-      {confirmFriendModal.show && (
-        <div className="profile-modal-overlay">
-          <div className="profile-modal-card" style={{ maxWidth: '400px', textAlign: 'center' }}>
-            <h3 style={{ marginTop: 0, color: isDarkMode ? '#f8fafc' : '#0f172a' }}>Accept Friend Request</h3>
-            <p style={{ margin: '20px 0', fontSize: '15px', color: isDarkMode ? '#cbd5e1' : '#475569', lineHeight: '1.5' }}>Grant read-only access to <strong>{confirmFriendModal.request?.username || confirmFriendModal.request?.name || "Santhosh Kumar"}</strong> so they can view your shared progress boards.</p>
-            <div className="modal-action-buttons-wrapper" style={{ display: 'flex', justifyContent: 'space-between', marginTop: '24px' }}>
-              <button type="button" className="btn-modal-cancel" onClick={() => setConfirmFriendModal({ show: false, request: null })}>Cancel</button>
-              <button type="button" className="btn-modal-save" onClick={handleConfirmFriendship}>Confirm</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {isAddFriendModalOpen && (
-        <div className="profile-modal-overlay">
-          <div className="profile-modal-card" style={{ maxWidth: '520px' }}>
-            <div className="profile-modal-header"><h3 style={{ color: isDarkMode ? '#f8fafc' : '#0f172a' }}>Send Friend Request</h3><button type="button" className="close-modal-x-btn" onClick={() => setIsAddFriendModalOpen(false)}>✕</button></div>
-            <form onSubmit={handleSendFriendRequest} className="profile-modal-form">
-              <p style={{ fontSize: '13px', color: isDarkMode ? '#cbd5e1' : '#64748b', marginBottom: '16px' }}>Search by exact Email ID or Username.</p>
-              <div className="modal-input-group"><input type="text" placeholder="Enter User Name or Email ID..." value={friendSearchInput} onChange={(e) => setFriendSearchInput(e.target.value)} required /></div>
-              <div className="modal-action-buttons-wrapper" style={{ display: 'flex', justifyContent: 'space-between', marginTop: '20px' }}>
-                <button type="button" className="btn-modal-cancel" onClick={() => setIsAddFriendModalOpen(false)}>Cancel</button><button type="submit" className="btn-modal-save">Send Request</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
       {isProfileModalOpen && (
         <div className="profile-modal-overlay">
           <div className="profile-modal-card">
             <div className="profile-modal-header"><h3>Personal Information</h3><button type="button" className="close-modal-x-btn" onClick={() => setIsProfileModalOpen(false)}>{'\u2715'}</button></div>
-            <div className="modal-avatar-preview-container"><img src={editProfilePic} alt="User Avatar" className="modal-avatar-big-preview" /><p className="avatar-tip-caption">Upload your photo from your phone or PC</p></div>
+            <div className="modal-avatar-preview-container"><img src={editProfilePic} alt="User Avatar" className="modal-avatar-big-preview" /></div>
             <form onSubmit={handleSaveProfile} className="profile-modal-form">
               <div className="modal-input-group"><label>User Name</label><input type="text" value={editUsername} onChange={(e) => setEditUsername(e.target.value)} required /></div>
               <div className="modal-input-group"><label>Date of Birth</label><input type="date" value={editDob} onChange={(e) => setEditDob(e.target.value)} required /></div>
-              <div className="modal-input-group"><label>Upload Profile Picture</label><input type="file" accept="image/*" onChange={handleLocalImageUpload} className="custom-modal-file-input" /></div>
               
               {isPremium && (
                 <div className="modal-input-group" style={{ marginTop: '10px' }}>
@@ -3938,183 +3428,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                 ))}
               </tbody>
             </table>
-          </div>
-        </div>
-      ) : currentActiveView === 'aiCoach' ? (
-        <div className="ai-coach-view-layout-container" style={{ maxWidth: '650px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          <style>{`
-            @keyframes aiPulse {
-              0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(32, 117, 133, 0.4); }
-              70% { transform: scale(1.08); box-shadow: 0 0 0 10px rgba(32, 117, 133, 0); }
-              100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(32, 117, 133, 0); }
-            }
-          `}</style>
-          
-          <div className="planner-main-card" style={{ margin: 0, padding: '16px 20px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div>
-                <h2 style={{ fontSize: '22px', fontWeight: '800', color: isDarkMode ? '#f8fafc' : '#0f172a', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  🤖 AI Habit Coach
-                </h2>
-                <p style={{ fontSize: '13px', color: '#64748b', margin: '4px 0 0 0' }}>Automated goal planning and tracking feedback</p>
-              </div>
-              {!(windowWidth <= 768 || Capacitor.isNativePlatform()) && (
-                <button onClick={handleNavigateHome} className="submenu-link-btn highlight-submenu-btn" style={{ fontSize: '13px', padding: '6px 12px', background: isDarkMode ? '#1e293b' : '#f1f5f9', borderRadius: '8px' }}>
-                  ← Return to Matrix
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-            {!isPremium && (
-              <div style={{
-                position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
-                backgroundColor: isDarkMode ? 'rgba(17, 30, 54, 0.96)' : 'rgba(255, 255, 255, 0.96)',
-                zIndex: 100, borderRadius: '16px',
-                display: 'flex', flexDirection: 'column', alignItems: 'center',
-                justifyContent: 'center', padding: '32px', textAlign: 'center'
-              }}>
-                <div style={{
-                  backgroundColor: isDarkMode ? '#0f172a' : '#f1f5f9', width: '70px', height: '70px',
-                  borderRadius: '50%', display: 'flex', alignItems: 'center',
-                  justifyContent: 'center', fontSize: '32px', boxShadow: '0 4px 20px rgba(0,0,0,0.1)',
-                  marginBottom: '16px', color: '#207585'
-                }}>
-                  🤖
-                </div>
-                <h3 style={{ color: isDarkMode ? '#f8fafc' : '#0f172a', fontSize: '22px', fontWeight: '800', margin: '0 0 8px 0' }}>
-                  Unlock Your Personal AI Habit Coach
-                </h3>
-                <p style={{ color: '#64748b', fontSize: '14px', maxWidth: '440px', margin: '0 0 24px 0', lineHeight: '1.5' }}>
-                  Get automated daily performance reviews, identify habit-stacking opportunities, and receive actionable challenges tailored directly to your check-in metrics.
-                </p>
-                <div style={{ display: 'flex', gap: '10px' }}>
-                  <button
-                    type="button"
-                    onClick={() => triggerPremiumBlockGate("Unlock the Personal AI Coach and strategic productivity insights.")}
-                    style={{
-                      backgroundColor: '#f48c24', color: '#ffffff', border: 'none',
-                      padding: '10px 24px', fontSize: '14px', fontWeight: 'bold',
-                      borderRadius: '8px', cursor: 'pointer', boxShadow: '0 4px 14px rgba(244,140,36,0.3)',
-                      transition: 'transform 0.2s'
-                    }}
-                    onMouseOver={(e) => e.currentTarget.style.transform = 'scale(1.03)'}
-                    onMouseOut={(e) => e.currentTarget.style.transform = 'none'}
-                  >
-                    👑 Go Premium
-                  </button>
-                  {!(windowWidth <= 768 || Capacitor.isNativePlatform()) && (
-                    <button
-                      type="button"
-                      onClick={handleNavigateHome}
-                      style={{
-                        backgroundColor: 'transparent', color: '#64748b', border: `1px solid ${isDarkMode ? '#334155' : '#cbd5e1'}`,
-                        padding: '10px 20px', fontSize: '14px', fontWeight: 'bold',
-                        borderRadius: '8px', cursor: 'pointer', transition: 'all 0.2s'
-                      }}
-                    >
-                      ← Return to Matrix
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-
-
-            {/* Block B: 📈 MONTHLY PERFORMANCE ANALYST */}
-            <div className="planner-main-card" style={{ margin: 0, display: 'flex', flexDirection: 'column', gap: '16px', textAlign: 'left' }}>
-              <div style={{ borderBottom: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`, paddingBottom: '12px' }}>
-                <h3 style={{ fontSize: '16px', fontWeight: 'bold', color: isDarkMode ? '#f8fafc' : '#0f172a', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  📈 Monthly Performance Review
-                </h3>
-                <p style={{ fontSize: '12.5px', color: '#64748b', margin: '4px 0 0 0' }}>Analyze active habits consistency, streaks, and pacing metrics</p>
-              </div>
-
-              {!aiCoachReport && !aiCoachLoading && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  <p style={{ fontSize: '13.5px', color: isDarkMode ? '#cbd5e1' : '#475569', margin: 0, lineHeight: '1.5' }}>
-                    I will scan all active checklists and completion statistics for **{months[selectedMonth]} {selectedYear}** to construct a tailored productivity feedback analysis.
-                  </p>
-                  <button
-                    onClick={handleAnalyzeProgress}
-                    style={{
-                      alignSelf: 'flex-start',
-                      backgroundColor: '#207585',
-                      color: 'white',
-                      border: 'none',
-                      padding: '10px 20px',
-                      borderRadius: '8px',
-                      fontSize: '13.5px',
-                      fontWeight: 'bold',
-                      cursor: 'pointer',
-                      boxShadow: '0 4px 14px rgba(32, 117, 133, 0.25)',
-                      transition: 'transform 0.2s'
-                    }}
-                  >
-                    🔍 Generate Performance Review
-                  </button>
-                </div>
-              )}
-
-              {aiCoachLoading && (
-                <div style={{ textAlign: 'center', padding: '30px 20px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px' }}>
-                  <div style={{
-                    width: '50px',
-                    height: '50px',
-                    borderRadius: '50%',
-                    backgroundColor: '#20758520',
-                    border: '3px solid #207585',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: '24px',
-                    animation: 'aiPulse 1.5s infinite'
-                  }}>
-                    🤖
-                  </div>
-                  <div>
-                    <h4 style={{ margin: 0, fontSize: '15px', color: isDarkMode ? '#f8fafc' : '#0f172a', fontWeight: 'bold' }}>AI Coach is reviewing...</h4>
-                    <p style={{ margin: '4px 0 0 0', fontSize: '12px', color: '#64748b', fontStyle: 'italic' }}>{aiCoachLoadingStep}</p>
-                  </div>
-                </div>
-              )}
-
-              {aiCoachReport && !aiCoachLoading && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  <div style={{ 
-                    backgroundColor: isDarkMode ? '#0f172a' : '#f8fafc',
-                    border: `1px solid ${isDarkMode ? '#1e293b' : '#e2e8f0'}`,
-                    borderRadius: '8px',
-                    padding: '16px',
-                    fontSize: '14px',
-                    color: isDarkMode ? '#cbd5e1' : '#334155',
-                    lineHeight: '1.6',
-                    whiteSpace: 'pre-wrap',
-                    fontFamily: 'system-ui, sans-serif'
-                  }}>
-                    {aiCoachReport}
-                  </div>
-                  <button
-                    onClick={handleAnalyzeProgress}
-                    style={{
-                      alignSelf: 'flex-start',
-                      backgroundColor: 'transparent',
-                      color: '#207585',
-                      border: '2px solid #207585',
-                      padding: '8px 16px',
-                      borderRadius: '6px',
-                      fontSize: '12.5px',
-                      fontWeight: 'bold',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    🔄 Regenerate Review
-                  </button>
-                </div>
-              )}
-            </div>
-
           </div>
         </div>
       ) : currentActiveView === 'badges' ? (

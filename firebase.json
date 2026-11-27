@@ -31,10 +31,6 @@
         "function": "cancelSubscription"
       },
       {
-        "source": "/api/aiCoach",
-        "function": "aiCoach"
-      },
-      {
         "source": "**",
         "destination": "/index.html"
       }
