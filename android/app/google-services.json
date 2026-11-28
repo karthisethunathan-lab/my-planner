@@ -14,6 +14,67 @@
       },
       "oauth_client": [
         {
+          "client_id": "187056949459-chc5oc3hv5caod888jq435qs11u9re4i.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.fireapps.monthlyplanner",
+            "certificate_hash": "9b6eb9a10ebae3f8d3d97cd4919a9a5e9f6b144b"
+          }
+        },
+        {
+          "client_id": "187056949459-t6srpojmd6vq2oll15h5m80d8bc19q4t.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.fireapps.monthlyplanner",
+            "certificate_hash": "c7c3cb2616e74afe0f044eb9ec3ce5119057bf21"
+          }
+        },
+        {
+          "client_id": "187056949459-ac2p9c57al92se364mtufmo1u7mrltnd.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD9n_pbEPSJqP4vcVwpMUzWLWEGl0scoRk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "187056949459-ac2p9c57al92se364mtufmo1u7mrltnd.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:187056949459:android:909bda10aaeacee2396c26",
+        "android_client_info": {
+          "package_name": "com.karthick.monthlyplanner"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "187056949459-40vsf234av0ld3knkdnf01dmabfnji1g.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.karthick.monthlyplanner",
+            "certificate_hash": "c7c3cb2616e74afe0f044eb9ec3ce5119057bf21"
+          }
+        },
+        {
+          "client_id": "187056949459-s8qklnedmfpi9o2b80fr1ja1kfnjhtcf.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.karthick.monthlyplanner",
+            "certificate_hash": "9b6eb9a10ebae3f8d3d97cd4919a9a5e9f6b144b"
+          }
+        },
+        {
           "client_id": "187056949459-ac2p9c57al92se364mtufmo1u7mrltnd.apps.googleusercontent.com",
           "client_type": 3
         }
