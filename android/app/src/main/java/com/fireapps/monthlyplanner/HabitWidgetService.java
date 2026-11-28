@@ -1,4 +1,4 @@
-package com.karthick.monthlyplanner;
+package com.fireapps.monthlyplanner;
 
 import android.content.Context;
 import android.content.Intent;

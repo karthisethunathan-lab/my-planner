@@ -41,7 +41,7 @@
             android:label="Today's Habits">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="com.karthick.monthlyplanner.ACTION_TOGGLE_HABIT" />
+                <action android:name="com.fireapps.monthlyplanner.ACTION_TOGGLE_HABIT" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

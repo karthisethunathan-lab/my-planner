@@ -1,4 +1,4 @@
-package com.karthick.monthlyplanner;
+package com.fireapps.monthlyplanner;
 
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
@@ -28,7 +28,7 @@ import java.util.Locale;
 
 public class HabitWidgetProvider extends AppWidgetProvider {
 
-    public static final String ACTION_TOGGLE_HABIT = "com.karthick.monthlyplanner.ACTION_TOGGLE_HABIT";
+    public static final String ACTION_TOGGLE_HABIT = "com.fireapps.monthlyplanner.ACTION_TOGGLE_HABIT";
     public static final String EXTRA_GOAL_ID = "extra_goal_id";
     public static final String EXTRA_DAY = "extra_day";
     public static final String PREFS_NAME = "MonthlyPlannerWidgetPrefs";

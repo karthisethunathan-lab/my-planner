@@ -1,5 +1,5 @@
 {
-  "appId": "com.karthick.monthlyplanner",
+  "appId": "com.fireapps.monthlyplanner",
   "appName": "Monthly Planner",
   "webDir": "dist",
   "plugins": {

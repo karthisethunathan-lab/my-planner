@@ -1,4 +1,4 @@
-package com.karthick.monthlyplanner;
+package com.fireapps.monthlyplanner;
 
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;
