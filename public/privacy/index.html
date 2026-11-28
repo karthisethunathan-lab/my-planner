@@ -218,13 +218,62 @@
       </p>
     </section>
 
-    <section>
-      <h2>7. User Rights & Data Deletion Requests</h2>
-      <p>You have full control over your data, including:</p>
+    <section id="data-deletion">
+      <h2>7. User Rights, Data Retention & Account Deletion Policy</h2>
+      <p>In full compliance with Google Play Developer Policies and global privacy regulations, users maintain complete ownership and control over their personal data:</p>
+      
+      <h3>A. In-App Data Management</h3>
       <ul>
-        <li><strong>Access & Modification:</strong> You can edit or delete individual habits, checkboxes, and daily tasks directly within the App interface at any time.</li>
-        <li><strong>Account Deletion:</strong> You may request permanent deletion of your account and all associated habit data by contacting our support desk. Upon confirmation, all your data will be permanently wiped from Google Cloud Firestore.</li>
+        <li><strong>Real-time Modification:</strong> You can edit or delete individual habits, checkboxes, streak records, and daily checklist tasks directly within the App interface at any time.</li>
+        <li><strong>Local Data Reset:</strong> Guest mode users can instantly erase all locally stored habit data by clearing app storage or using the in-app reset controls.</li>
       </ul>
+
+      <h3>B. Account & Personal Data Deletion Request Process</h3>
+      <p>If you registered an account via Google Sign-In or email credentials and wish to permanently delete your account and all associated cloud data, you can do so at any time using either of the following methods:</p>
+      <ol>
+        <li><strong>Dedicated Deletion Portal:</strong> Visit our dedicated account deletion request page at <a href="/delete-account" target="_blank" rel="noopener"><strong>monthlyplanner.web.app/delete-account</strong></a> (or <a href="https://monthlyplanner.fireapps.in/delete-account" target="_blank" rel="noopener"><strong>monthlyplanner.fireapps.in/delete-account</strong></a>) and follow the simple on-screen instructions.</li>
+        <li><strong>Direct Email Request:</strong> Send an email from your registered account address to <a href="mailto:admin@fireapps.in?subject=Account%20Deletion%20Request%20-%20Monthly%20Planner"><strong>admin@fireapps.in</strong></a> with the subject line <code>"Account Deletion Request - Monthly Planner"</code>.</li>
+      </ol>
+
+      <h3>C. What Data is Deleted vs. Retained</h3>
+      <div style="overflow-x: auto; margin: 16px 0;">
+        <table style="width: 100%; border-collapse: collapse; font-size: 0.95rem;">
+          <thead>
+            <tr style="background: rgba(14, 165, 233, 0.1); border-bottom: 2px solid var(--border);">
+              <th style="padding: 10px 14px; text-align: left;">Category</th>
+              <th style="padding: 10px 14px; text-align: left;">Action Taken</th>
+              <th style="padding: 10px 14px; text-align: left;">Retention Period</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr style="border-bottom: 1px solid var(--border);">
+              <td style="padding: 10px 14px;"><strong>Account Identity</strong> (Email, UID, Display Name, OAuth credentials)</td>
+              <td style="padding: 10px 14px; color: #ef4444; font-weight: 600;">Permanently Deleted</td>
+              <td style="padding: 10px 14px;">Wiped immediately / within 7 days</td>
+            </tr>
+            <tr style="border-bottom: 1px solid var(--border);">
+              <td style="padding: 10px 14px;"><strong>Productivity & Habits</strong> (Habit matrix, check-ins, streak counts, daily tasks)</td>
+              <td style="padding: 10px 14px; color: #ef4444; font-weight: 600;">Permanently Deleted</td>
+              <td style="padding: 10px 14px;">Completely purged from Cloud Firestore</td>
+            </tr>
+            <tr style="border-bottom: 1px solid var(--border);">
+              <td style="padding: 10px 14px;"><strong>Device Cache & Tokens</strong> (Push tokens, widget cache, local preferences)</td>
+              <td style="padding: 10px 14px; color: #ef4444; font-weight: 600;">Revoked & Cleared</td>
+              <td style="padding: 10px 14px;">Immediate revocation</td>
+            </tr>
+            <tr>
+              <td style="padding: 10px 14px;"><strong>Billing & Tax Records</strong> (Subscription ID, invoices, transaction receipts)</td>
+              <td style="padding: 10px 14px; color: #eab308; font-weight: 600;">Retained strictly for legal/statutory accounting</td>
+              <td style="padding: 10px 14px;">As required by applicable statutory laws (non-marketing)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>D. Execution Timeline</h3>
+      <p>
+        Upon receiving your request and verifying account ownership, all authentication profiles and Firestore databases linked to your UID are irreversibly removed within <strong>7 business days</strong>. Once deleted, habit data cannot be restored.
+      </p>
     </section>
 
     <section>
