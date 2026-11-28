@@ -28,6 +28,13 @@ function App() {
     return null;
   }
 
+  // ── Terms of Service direct route ──
+  const isTermsRoute = window.location.pathname === '/terms' || window.location.pathname === '/terms/' || window.location.pathname === '/terms.html';
+  if (isTermsRoute) {
+    window.location.replace('/terms/index.html');
+    return null;
+  }
+
   const [user, setUser] = useState(() => {
     try {
       const cached = localStorage.getItem('planner-user-cached');
