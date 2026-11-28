@@ -14,6 +14,13 @@ function App() {
     return <StandaloneWidget />;
   }
 
+  // ── Privacy Policy direct route ──
+  const isPrivacyRoute = window.location.pathname === '/privacy' || window.location.pathname === '/privacy/' || window.location.pathname === '/privacy.html';
+  if (isPrivacyRoute) {
+    window.location.replace('/privacy/index.html');
+    return null;
+  }
+
   const [user, setUser] = useState(() => {
     try {
       const cached = localStorage.getItem('planner-user-cached');

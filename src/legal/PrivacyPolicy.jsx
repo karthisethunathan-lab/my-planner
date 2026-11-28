@@ -59,7 +59,7 @@ const PrivacyPolicy = ({ isOpen, onClose, isDarkMode }) => {
           <section style={{ marginBottom: '12px', padding: '12px', borderRadius: '8px', backgroundColor: isDarkMode ? '#0f172a' : '#f8fafc', border: `1px solid ${isDarkMode ? '#1e293b' : '#e2e8f0'}` }}>
             <h3 style={{ color: '#f48c24', margin: '0 0 4px 0', fontSize: '15px', fontWeight: '700' }}>ℹ️ Merchant Support Resolution</h3>
             <p style={{ margin: 0, fontSize: '13px' }}>
-              For instantaneous profile drops, cancellation support, or billing queries, please directly route your diagnostic requests to our merchant support office desk at: <strong style={{ color: '#207585' }}>karthisethunathan@gmail.com</strong>.
+              For instantaneous profile drops, cancellation support, or billing queries, please directly route your diagnostic requests to our merchant support office desk at: <strong style={{ color: '#207585' }}>admin@fireapps.in</strong>. Official app websites: <a href="https://monthlyplanner.fireapps.in" target="_blank" rel="noopener noreferrer" style={{ color: '#207585', fontWeight: 'bold' }}>monthlyplanner.fireapps.in</a> & <a href="https://www.fireapps.in" target="_blank" rel="noopener noreferrer" style={{ color: '#207585', fontWeight: 'bold' }}>www.fireapps.in</a>.
             </p>
           </section>
         </div>
