@@ -30,6 +30,10 @@ android/app/build
 android/build
 build/
 *.apk
+*.aab
+*.jks
+*.keystore
+keystore.properties
 
 # Environment variables
 .env
