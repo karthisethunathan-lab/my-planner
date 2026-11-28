@@ -3366,18 +3366,22 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       ))}
 
       {showCelebrationPopup && (
-        <div className="celebration-full-screen-modal-overlay">
-          <div className="confetti-sky-canvas-container">{confettiParticles.map(p => (<div key={p.id} className="confetti-particle-node" style={{ left: `${p.left}%`, animationDelay: `${p.delay}s`, backgroundColor: p.color, width: `${p.size}px`, height: `${p.size}px` }} />))}</div>
-          <div className="celebration-card-popup-panel">
-            <span className="celebration-badge-trophy-emblem">🏆</span><h2>Month Completed successfully!</h2><p>Excellent execution! You finalized your tracking matrix logs for <strong>{months[selectedMonth]} {selectedYear}</strong> with a progress score of <strong>{completionPercentage}%</strong>.</p>
+        <div className="celebration-full-screen-modal-overlay" onClick={() => setShowCelebrationPopup(false)}>
+          <div className="confetti-sky-canvas-container" style={{ pointerEvents: 'none' }}>{confettiParticles.map(p => (<div key={p.id} className="confetti-particle-node" style={{ left: `${p.left}%`, animationDelay: `${p.delay}s`, backgroundColor: p.color, width: `${p.size}px`, height: `${p.size}px` }} />))}</div>
+          <div className="celebration-card-popup-panel" onClick={e => e.stopPropagation()}>
+            <span className="celebration-badge-trophy-emblem" style={{ fontSize: '48px', marginBottom: '8px' }}>🏆</span><h2>Month Completed successfully!</h2><p>Excellent execution! You finalized your tracking matrix logs for <strong>{months[selectedMonth]} {selectedYear}</strong> with a progress score of <strong>{completionPercentage}%</strong>.</p>
             <div className="celebration-popup-stats-row"><div className="stat-pop-box"><span className="stat-pop-val">{safeGoals.length}</span><span className="stat-pop-lbl">Habits Tracked</span></div><div className="stat-pop-box"><span className="stat-pop-val" style={{ color: statusClass === 'status-text-excellent' || statusClass === 'status-text-good' ? '#10b981' : '#f48c24' }}>{statusText}</span><span className="stat-pop-lbl">Performance Rank</span></div></div>
             <button onClick={() => setShowCelebrationPopup(false)} className="btn-close-celebration-popup">Return to Workspace</button>
           </div>
         </div>
       )}
       {levelUpLevel && (
-        <div className="celebration-full-screen-modal-overlay" style={{ zIndex: 100010 }}>
-          <div className="confetti-sky-canvas-container">
+        <div 
+          className="celebration-full-screen-modal-overlay" 
+          style={{ zIndex: 100010 }}
+          onClick={() => setLevelUpLevel(null)}
+        >
+          <div className="confetti-sky-canvas-container" style={{ pointerEvents: 'none' }}>
             {Array.from({ length: 40 }).map((_, i) => {
               const leftVal = Math.random() * 100;
               const delayVal = Math.random() * 2;
@@ -3398,12 +3402,59 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
               );
             })}
           </div>
-          <div className="celebration-card-popup-panel" style={{ border: '2px solid #207585', boxShadow: '0 10px 40px rgba(32, 117, 133, 0.3)' }}>
-            <span className="celebration-badge-trophy-emblem" style={{ animation: 'bounce 1s infinite alternate' }}>⚡</span>
-            <h2 style={{ color: '#207585', fontSize: '28px', fontWeight: '800', margin: '12px 0' }}>LEVEL UP!</h2>
-            <p>Outstanding progress! You have successfully reached <strong>Level {levelUpLevel}</strong>.</p>
-            <p style={{ fontSize: '13px', color: '#64748b', marginTop: '4px' }}>Keep building consistency to unlock new badges and climb the leaderboards!</p>
-            <button onClick={() => setLevelUpLevel(null)} className="btn-close-celebration-popup" style={{ backgroundColor: '#207585', border: 'none', color: '#ffffff', padding: '10px 24px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', marginTop: '16px' }}>Awesome!</button>
+          <div 
+            className="celebration-card-popup-panel level-up-celebration-card" 
+            style={{ 
+              border: '2px solid #207585', 
+              boxShadow: '0 10px 40px rgba(32, 117, 133, 0.3)',
+              position: 'relative'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setLevelUpLevel(null)}
+              style={{
+                position: 'absolute',
+                top: '12px',
+                right: '12px',
+                background: 'rgba(0,0,0,0.06)',
+                border: 'none',
+                width: '32px',
+                height: '32px',
+                borderRadius: '50%',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: '16px',
+                color: isDarkMode ? '#94a3b8' : '#64748b'
+              }}
+              aria-label="Close"
+            >
+              ✕
+            </button>
+            <span className="celebration-badge-trophy-emblem" style={{ animation: 'bounce 1s infinite alternate', fontSize: '50px', marginBottom: '8px' }}>⚡</span>
+            <h2 style={{ color: '#207585', fontSize: '24px', fontWeight: '800', margin: '8px 0' }}>LEVEL UP!</h2>
+            <p style={{ margin: '0 0 8px 0', fontSize: '15px' }}>Outstanding progress! You have successfully reached <strong>Level {levelUpLevel}</strong>.</p>
+            <p style={{ fontSize: '13px', color: '#64748b', marginTop: '4px', marginBottom: '16px' }}>Keep building consistency to unlock new badges and climb the leaderboards!</p>
+            <button 
+              onClick={() => setLevelUpLevel(null)} 
+              className="btn-close-celebration-popup" 
+              style={{ 
+                backgroundColor: '#207585', 
+                border: 'none', 
+                color: '#ffffff', 
+                padding: '12px 24px', 
+                borderRadius: '10px', 
+                cursor: 'pointer', 
+                fontWeight: 'bold', 
+                width: '100%',
+                maxWidth: '240px'
+              }}
+            >
+              Awesome!
+            </button>
           </div>
         </div>
       )}
