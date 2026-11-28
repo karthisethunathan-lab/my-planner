@@ -21,6 +21,13 @@ function App() {
     return null;
   }
 
+  // ── Delete Account direct route ──
+  const isDeleteAccountRoute = window.location.pathname === '/delete-account' || window.location.pathname === '/delete-account/' || window.location.pathname === '/delete-account.html';
+  if (isDeleteAccountRoute) {
+    window.location.replace('/delete-account/index.html');
+    return null;
+  }
+
   const [user, setUser] = useState(() => {
     try {
       const cached = localStorage.getItem('planner-user-cached');

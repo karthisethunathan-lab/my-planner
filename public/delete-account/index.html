@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Account and Data Deletion Request - Monthly Planner</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <meta name="description" content="Request permanent deletion of your Monthly Planner account and associated habit data. Provided by FireApps in compliance with Google Play Data Deletion Policy.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --primary: #207585;
+      --primary-hover: #175763;
+      --danger: #ef4444;
+      --accent: #f48c24;
+      --bg: #f8fafc;
+      --card-bg: #ffffff;
+      --text: #1e293b;
+      --text-muted: #64748b;
+      --border: #e2e8f0;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f172a;
+        --card-bg: #1e293b;
+        --text: #f8fafc;
+        --text-muted: #94a3b8;
+        --border: #334155;
+      }
+    }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      padding: 32px 16px;
+      display: flex;
+      justify-content: center;
+    }
+    .deletion-container {
+      max-width: 760px;
+      width: 100%;
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 36px 32px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+    }
+    .header-bar {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      border-bottom: 2px solid var(--border);
+      padding-bottom: 20px;
+      margin-bottom: 24px;
+    }
+    .header-logo {
+      width: 48px;
+      height: 48px;
+      border-radius: 12px;
+    }
+    h1 {
+      font-size: 24px;
+      font-weight: 800;
+      color: var(--text);
+      letter-spacing: -0.5px;
+    }
+    .app-meta {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-top: 4px;
+      font-weight: 500;
+    }
+    h2 {
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--primary);
+      margin-top: 24px;
+      margin-bottom: 10px;
+    }
+    p, li {
+      font-size: 14.5px;
+      color: var(--text);
+      margin-bottom: 12px;
+    }
+    ul, ol {
+      margin-left: 20px;
+      margin-bottom: 14px;
+    }
+    li {
+      margin-bottom: 8px;
+    }
+    .step-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin: 16px 0;
+    }
+    .step-card strong {
+      color: var(--primary);
+    }
+    .data-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 16px 0;
+      font-size: 13.5px;
+    }
+    .data-table th, .data-table td {
+      border: 1px solid var(--border);
+      padding: 10px 14px;
+      text-align: left;
+    }
+    .data-table th {
+      background: var(--bg);
+      font-weight: 700;
+      color: var(--text);
+    }
+    .badge-deleted {
+      color: var(--danger);
+      font-weight: 700;
+    }
+    .contact-box {
+      background: rgba(32, 117, 133, 0.08);
+      border: 1px solid var(--primary);
+      border-radius: 12px;
+      padding: 18px 22px;
+      margin-top: 24px;
+    }
+    .contact-box h3 {
+      font-size: 15px;
+      color: var(--primary);
+      margin-bottom: 6px;
+    }
+    a {
+      color: var(--primary);
+      text-decoration: none;
+      font-weight: 600;
+    }
+    a:hover {
+      text-decoration: underline;
+    }
+    .back-nav {
+      margin-top: 32px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+    .btn-return {
+      display: inline-block;
+      background: var(--primary);
+      color: #ffffff;
+      padding: 8px 18px;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: 13px;
+    }
+    .btn-return:hover {
+      background: var(--primary-hover);
+      text-decoration: none;
+    }
+  </style>
+</head>
+<body>
+  <main class="deletion-container">
+    <header class="header-bar">
+      <img src="/logo.png" alt="Monthly Planner Logo" class="header-logo" onerror="this.src='/favicon.png'">
+      <div>
+        <h1>Account & Data Deletion Request</h1>
+        <div class="app-meta">App: <strong>Monthly Planner</strong> • Developer: <strong>FireApps</strong> (Karthick Sethunathan)</div>
+      </div>
+    </header>
+
+    <p>
+      At <strong>FireApps</strong>, we respect your right to privacy and complete control over your personal data. In full compliance with Google Play's User Data policy and international data protection laws, this page outlines how users of <strong>Monthly Planner</strong> can request the permanent deletion of their account and all associated records.
+    </p>
+
+    <h2>How to Request Account & Data Deletion</h2>
+    <p>You can request account deletion using either of the following two simple methods:</p>
+
+    <div class="step-card">
+      <p><strong>Method 1: Direct Email Request (Fastest)</strong></p>
+      <ol>
+        <li>Send an email from your registered Google or email account to: <a href="mailto:admin@fireapps.in?subject=Monthly%20Planner%20Account%20Deletion%20Request"><strong>admin@fireapps.in</strong></a>.</li>
+        <li>Use the subject line: <code>Monthly Planner Account Deletion Request</code>.</li>
+        <li>Include your registered email address and (optionally) your account username.</li>
+        <li>Our security team will verify your request and confirm permanent deletion within <strong>24 to 48 business hours</strong>.</li>
+      </ol>
+    </div>
+
+    <div class="step-card">
+      <p><strong>Method 2: Support Ticket via Web</strong></p>
+      <p>
+        Visit our official developer portal at <a href="https://www.fireapps.in" target="_blank" rel="noopener">www.fireapps.in</a> or email us directly at <a href="mailto:admin@fireapps.in">admin@fireapps.in</a> with your account details.
+      </p>
+    </div>
+
+    <h2>Types of Data Deleted vs. Kept</h2>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Data Category</th>
+          <th>Specific Data Elements</th>
+          <th>Action Taken</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Account Credentials</strong></td>
+          <td>Email address, Display Name, Profile Photo URL, Firebase UID</td>
+          <td><span class="badge-deleted">Permanently Deleted</span></td>
+        </tr>
+        <tr>
+          <td><strong>Habit & Matrix Data</strong></td>
+          <td>All habit names, custom categories, targets, frequency settings</td>
+          <td><span class="badge-deleted">Permanently Deleted</span></td>
+        </tr>
+        <tr>
+          <td><strong>Progress & Check-ins</strong></td>
+          <td>Daily checkbox records, streak counters, completion logs, notes</td>
+          <td><span class="badge-deleted">Permanently Deleted</span></td>
+        </tr>
+        <tr>
+          <td><strong>Task Checklists</strong></td>
+          <td>Everyday to-do items and completion timestamps</td>
+          <td><span class="badge-deleted">Permanently Deleted</span></td>
+        </tr>
+        <tr>
+          <td><strong>Device & Analytics</strong></td>
+          <td>Local device cache and temporary tokens</td>
+          <td><span class="badge-deleted">Permanently Deleted</span></td>
+        </tr>
+        <tr>
+          <td><strong>Financial Records</strong></td>
+          <td>Subscription transaction IDs (if subscribed via Razorpay or Play Store)</td>
+          <td><strong>Retained strictly as required by tax and financial compliance laws</strong> (typically up to statutory legal period), with all personal habit context removed.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>Data Retention & Processing Timeline</h2>
+    <p>
+      Once your deletion request is verified:
+    </p>
+    <ul>
+      <li>Your account credentials and authentication tokens are immediately revoked.</li>
+      <li>All associated records in Google Cloud Firestore and Firebase Authentication are permanently deleted without the possibility of recovery.</li>
+      <li>The entire deletion process is completed within <strong>7 business days</strong>.</li>
+    </ul>
+
+    <div class="contact-box">
+      <h3>Need Help or Have Questions?</h3>
+      <p style="margin-bottom: 6px;">Contact our data protection team directly:</p>
+      <p style="margin-bottom: 0;">
+        <strong>Email:</strong> <a href="mailto:admin@fireapps.in">admin@fireapps.in</a><br>
+        <strong>Organization:</strong> FireApps<br>
+        <strong>Websites:</strong> <a href="https://monthlyplanner.fireapps.in" target="_blank" rel="noopener">monthlyplanner.fireapps.in</a> • <a href="https://www.fireapps.in" target="_blank" rel="noopener">www.fireapps.in</a>
+      </p>
+    </div>
+
+    <footer class="back-nav">
+      <span>© 2026 FireApps • Monthly Planner</span>
+      <a href="/" class="btn-return">← Back to App</a>
+    </footer>
+  </main>
+</body>
+</html>
