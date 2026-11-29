@@ -1516,20 +1516,66 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       )}
 
       {isPaywallOpen && (
-        <div className="profile-modal-overlay dynamic-premium-paywall-modal-container" style={{ zIndex: 100000 }}>
-          <div className="profile-modal-card premium-paywall-visual-card" style={{ maxWidth: '460px', padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px' }}>
-              <span style={{ fontSize: '20px' }}>👑</span>
-              <h2 className="premium-paywall-headline" style={{ fontSize: '18px', margin: 0 }}>Activate Premium Auto-Pay</h2>
+        <div 
+          className="profile-modal-overlay dynamic-premium-paywall-modal-container" 
+          style={{ zIndex: 100000, overflowY: 'auto', padding: '16px', boxSizing: 'border-box' }}
+          onClick={() => setIsPaywallOpen(false)}
+        >
+          <div 
+            className="profile-modal-card premium-paywall-visual-card" 
+            style={{ 
+              maxWidth: '460px', 
+              width: '100%',
+              padding: windowWidth <= 600 ? '24px 20px' : '28px 28px', 
+              minHeight: Capacitor.isNativePlatform() ? '500px' : 'auto',
+              maxHeight: '92vh',
+              maxHeight: '92dvh',
+              overflowY: 'auto',
+              display: 'flex', 
+              flexDirection: 'column', 
+              gap: '12px',
+              position: 'relative'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button 
+              type="button" 
+              className="close-modal-x-btn" 
+              onClick={() => setIsPaywallOpen(false)}
+              style={{
+                position: 'absolute',
+                top: '12px',
+                right: '12px',
+                background: isDarkMode ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)',
+                border: 'none',
+                width: '32px',
+                height: '32px',
+                borderRadius: '50%',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: '16px',
+                color: isDarkMode ? '#94a3b8' : '#64748b',
+                zIndex: 10
+              }}
+              aria-label="Close"
+            >
+              ✕
+            </button>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', paddingRight: '20px', paddingLeft: '20px' }}>
+              <span style={{ fontSize: '22px' }}>👑</span>
+              <h2 className="premium-paywall-headline" style={{ fontSize: '19px', margin: 0 }}>Activate Premium</h2>
             </div>
             
-            <p className="paywall-triggered-reason-caption" style={{ fontSize: '12.5px', padding: '4px 8px', margin: 0, textAlign: 'center' }}>
+            <p className="paywall-triggered-reason-caption" style={{ fontSize: '12.5px', padding: '6px 10px', margin: 0, textAlign: 'center' }}>
               {paywallReason || "Unlock extensive metrics and infinite planning fields."}
             </p>
 
             <div style={{
               margin: '2px 0',
-              padding: '10px 12px',
+              padding: '12px 14px',
               backgroundColor: isDarkMode ? '#0f172a' : '#f8fafc',
               border: `1px solid ${isDarkMode ? '#1e293b' : '#e2e8f0'}`,
               borderRadius: '8px',
@@ -1537,24 +1583,26 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
               color: isDarkMode ? '#cbd5e1' : '#475569',
               display: 'flex',
               flexDirection: 'column',
-              gap: '6px',
+              gap: '8px',
               textAlign: 'left'
             }}>
               <strong style={{ color: isDarkMode ? '#f8fafc' : '#0f172a', display: 'block', fontSize: '12px' }}>
                 🌟 Premium Member Benefits:
               </strong>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px 10px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px 10px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>✨ Infinite Habits & Matrix</div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>📊 Advanced charts & Trends</div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>☁️ Private Cloud Sync</div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>✅ Daily Tasks & Checklist</div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>🌙 Dark Mode & Themes</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontWeight: 'bold', color: '#f48c24' }}>📱 Android Mobile App</div>
+                {!Capacitor.isNativePlatform() && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontWeight: 'bold', color: '#f48c24' }}>📱 Android Mobile App</div>
+                )}
               </div>
             </div>
 
-            <div style={{ backgroundColor: 'rgba(16, 185, 129, 0.12)', border: '1px dashed #10b981', borderRadius: '6px', padding: '6px', fontSize: '11.5px', color: isDarkMode ? '#cbd5e1' : '#334155', fontWeight: '600', textAlign: 'center' }}>
-              🔥 Save up to 75% on launch offer!
+            <div style={{ backgroundColor: 'rgba(16, 185, 129, 0.12)', border: '1px dashed #10b981', borderRadius: '6px', padding: '8px', fontSize: '12px', color: isDarkMode ? '#cbd5e1' : '#334155', fontWeight: '600', textAlign: 'center' }}>
+              🔥 Save up to 83% on launch offer!
             </div>
 
             <div style={{ display: 'flex', gap: '6px', backgroundColor: isDarkMode ? '#0f172a' : '#f1f5f9', padding: '3px', borderRadius: '6px' }}>
