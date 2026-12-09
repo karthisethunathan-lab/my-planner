@@ -89,6 +89,9 @@ export default function OverviewView({ data, loading, onSync, syncing, onNavigat
 
   const mauRate = summary.totalUsers ? Math.round(((summary.mau || 0) / summary.totalUsers) * 100) : 0;
   const lastSynced = playStats.lastSynced ? new Date(playStats.lastSynced) : null;
+  // Tracks are read live from Google Play on every dashboard load.
+  const liveTracks = (data.tracksInfo?.tracks || []).filter(t => t.versionCode);
+  const liveProd = liveTracks.find(t => t.track === 'production');
 
   const tooltipStyle = {
     backgroundColor: 'var(--admin-card-bg)',
@@ -281,7 +284,7 @@ export default function OverviewView({ data, loading, onSync, syncing, onNavigat
             <span className="kpi-label">Production release</span>
             <div className="kpi-icon-wrapper"><IconVersions width={16} height={16} /></div>
           </div>
-          <div className="kpi-value version-val">{overview.currentProductionVersion || '—'}</div>
+          <div className="kpi-value version-val">{liveProd?.versionName || overview.currentProductionVersion || '—'}</div>
           <div className="kpi-sub">
             <button className="link-button" onClick={() => onNavigate('versions')}>
               All tracks <IconArrowUpRight width={13} height={13} />
@@ -289,6 +292,31 @@ export default function OverviewView({ data, loading, onSync, syncing, onNavigat
           </div>
         </div>
       </div>
+
+      {/* Live release per Play track */}
+      {liveTracks.length > 0 && (
+        <div className="admin-chart-card">
+          <div className="chart-header">
+            <div>
+              <h3 className="chart-title">Releases on Google Play</h3>
+              <p className="chart-subtitle">Live from Play Console, updated every time this page loads</p>
+            </div>
+          </div>
+          <div className="release-strip">
+            {liveTracks.map(t => (
+              <div className="release-tile" key={t.track}>
+                <span className={`track-pill track-${t.track}`}>{t.label || t.track}</span>
+                <span className="release-version">v{t.versionName}</span>
+                <span className="release-meta">
+                  Build {t.versionCode} · {t.status === 'inProgress'
+                    ? `rolling out${t.userFraction ? ` to ${Math.round(t.userFraction * 100)}%` : ''}`
+                    : t.status === 'completed' ? 'live' : t.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Trend chart: Play vitals when available, otherwise sign-ups vs new Premium */}
       <div className="admin-chart-card">

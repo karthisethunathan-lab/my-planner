@@ -285,16 +285,36 @@ async function getPlayTracks() {
       editId: editId
     });
 
+    // Play's API ids: "beta" is open testing, "alpha" is closed testing; any other
+    // non-standard id is a custom closed-testing track.
+    const TRACK_INFO = {
+      production: { label: "Production", audience: "Everyone on Google Play", order: 0 },
+      beta: { label: "Open testing", audience: "Anyone who joins the open test", order: 1 },
+      alpha: { label: "Closed testing", audience: "Testers on your closed-testing lists", order: 2 },
+      internal: { label: "Internal testing", audience: "Up to 100 internal testers", order: 3 }
+    };
+    // Prefer the release users actually get: in progress (staged rollout) or completed.
+    const STATUS_RANK = { inProgress: 0, completed: 1, halted: 2, draft: 3 };
+
     const tracksList = (res.data.tracks || []).map(t => {
-      const release = (t.releases && t.releases[0]) || {};
+      const release = [...(t.releases || [])]
+        .sort((a, b) => (STATUS_RANK[a.status] ?? 9) - (STATUS_RANK[b.status] ?? 9))[0] || {};
+      const info = TRACK_INFO[t.track] || { label: `Closed testing (${t.track})`, audience: "Testers on this custom track", order: 2.5 };
+      const codes = (release.versionCodes || []).map(Number).filter(Boolean);
+      // Release names vary ("6(1.0.5)", "1.0.8 (9)"); pull out the x.y.z version.
+      const semver = release.name && release.name.match(/\d+\.\d+(?:\.\d+)?/);
       return {
         track: t.track,
-        // Release names look like "9 (1.0.8)"; show just the version when present.
-        versionName: (release.name && (release.name.match(/\(([^)]+)\)/) || [])[1]) || release.name || null,
-        versionCode: release.versionCodes?.[0] || null,
-        status: release.status || "inactive"
+        label: info.label,
+        audience: info.audience,
+        order: info.order,
+        versionName: semver ? semver[0] : (release.name || null),
+        versionCode: codes.length ? Math.max(...codes) : null,
+        releaseName: release.name || null,
+        status: release.status || "inactive",
+        userFraction: release.userFraction || null
       };
-    });
+    }).sort((a, b) => a.order - b.order);
 
     return { configured: true, tracks: tracksList };
   } catch (err) {

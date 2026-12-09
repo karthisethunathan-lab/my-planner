@@ -1940,8 +1940,8 @@ body.dark-theme,
 }
 
 .track-production { background: rgba(16, 185, 129, 0.15); color: var(--admin-success); }
-.track-open { background: rgba(59, 130, 246, 0.15); color: #3b82f6; }
-.track-closed { background: rgba(168, 85, 247, 0.15); color: #a855f7; }
+.track-open, .track-beta { background: rgba(59, 130, 246, 0.15); color: #3b82f6; }
+.track-closed, .track-alpha { background: rgba(168, 85, 247, 0.15); color: #a855f7; }
 .track-internal { background: var(--admin-surface-hover); color: var(--admin-text-muted); }
 
 /* ==========================================================================
@@ -2281,3 +2281,20 @@ body.dark-theme,
   font-size: 13px;
   cursor: pointer;
 }
+
+.release-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+.release-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--admin-border);
+}
+.release-version { font-size: 22px; font-weight: 800; color: var(--admin-text-main); font-variant-numeric: tabular-nums; }
+.release-meta { font-size: 12px; color: var(--admin-text-muted); }

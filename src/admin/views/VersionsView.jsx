@@ -131,21 +131,20 @@ export default function VersionsView({ tracksInfo = {}, analytics = {} }) {
                 <tr key={t.track}>
                   <td>
                     <span className={`track-pill track-${t.track}`}>
-                      {t.track.toUpperCase()}
+                      {t.label || t.track}
                     </span>
                   </td>
                   <td><strong>{t.versionName ? `v${t.versionName}` : '—'}</strong></td>
                   <td>{t.versionCode || '—'}</td>
                   <td>
-                    <span className="badge-pill badge-live">
-                      <IconCheck width={11} height={11} /> {t.status || 'Active'}
+                    <span className={`badge-pill ${t.status === 'completed' || t.status === 'inProgress' ? 'badge-live' : 'badge-outdated'}`}>
+                      {t.status === 'completed' && <><IconCheck width={11} height={11} /> Live</>}
+                      {t.status === 'inProgress' && <>Rolling out{t.userFraction ? ` to ${Math.round(t.userFraction * 100)}%` : ''}</>}
+                      {t.status !== 'completed' && t.status !== 'inProgress' && (t.status || 'Inactive')}
                     </span>
                   </td>
                   <td>
-                    {t.track === 'production' && 'All Google Play Store users'}
-                    {t.track === 'open' && 'Public beta testers'}
-                    {t.track === 'closed' && 'Closed alpha testing list'}
-                    {t.track === 'internal' && 'Internal QA and core team'}
+                    {t.audience || ''}
                   </td>
                 </tr>
               ))}

@@ -703,6 +703,7 @@ exports.adminApi = onRequest({
             let update;
             if (action === "grant") {
                 if (hasPaidSub) return res.status(409).json({ error: "This user already has a paid subscription." });
+                if (current.isPremium === true) return res.status(409).json({ error: "This user already has Premium." });
                 update = {
                     isPremium: true,
                     premiumPlanTier: planTier === "monthly" ? "monthly" : "yearly",
