@@ -10,6 +10,7 @@ import MonthlyPlanner from './MonthlyPlanner';
 import StandaloneWidget from './StandaloneWidget';
 import AdminDashboard from './admin/AdminDashboard';
 import LoadingScreen from './LoadingScreen';
+import { applySystemBarTheme } from './services/systemBars';
 
 function App() {
   const isWidgetMode = new URLSearchParams(window.location.search).get('widget') === 'true';
@@ -60,6 +61,7 @@ function App() {
     } else {
       document.body.classList.remove('dark-theme');
     }
+    applySystemBarTheme(isDarkMode);
   }, [isDarkMode]);
 
   const toggleTheme = () => {

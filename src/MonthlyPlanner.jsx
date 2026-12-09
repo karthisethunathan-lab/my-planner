@@ -14,7 +14,7 @@ import HeatmapCalendar from './HeatmapCalendar';
 import MiniWidget from './MiniWidget';
 import LoadingScreen from './LoadingScreen';
 import { syncHabitsToNativeWidget, checkAndSyncPendingWidgetToggles } from './widgetBridge';
-import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
+import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { NativePurchases, PURCHASE_TYPE } from '@capgo/native-purchases';
 import { reportCrash } from './services/crashTelemetry';
@@ -199,6 +199,10 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   const [playPrices, setPlayPrices] = useState({ monthly: null, yearly: null });
   const [restoringPurchases, setRestoringPurchases] = useState(false);
   const playSyncedThisSessionRef = React.useRef(false);
+  // Latest Play purchase on the profile, and whether we sent the user to Play to resubscribe.
+  const playPurchaseRef = React.useRef(null);
+  const awaitingPlayResubscribeRef = React.useRef(false);
+  const [playRecheckTick, setPlayRecheckTick] = useState(0);
 
   const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const years = Array.from({ length: 7 }, (_, i) => 2024 + i);
@@ -227,25 +231,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // Native Mobile StatusBar & Hardware Back Button Setup
-  useEffect(() => {
-    if (Capacitor.isNativePlatform()) {
-      // The app is drawn edge-to-edge (required from Android 15), so the page background
-      // shows behind the status bar; only the icon colour needs to follow the theme.
-      // Capacitor's built-in SystemBars avoids the deprecated Window.setStatusBarColor.
-      const updateStatusBar = async () => {
-        try {
-          await SystemBars.setStyle({
-            style: isDarkMode ? SystemBarsStyle.Dark : SystemBarsStyle.Light
-          });
-        } catch (e) {
-          console.warn("StatusBar setup warning:", e);
-        }
-      };
-      updateStatusBar();
-    }
-  }, [isDarkMode]);
-
   // Sync habits and progress to native Android home screen widget whenever they change.
   // The widget always shows today, so only sync while the current month is on screen.
   useEffect(() => {
@@ -269,6 +254,11 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
           checkAndSyncPendingWidgetToggles(user, db, (key, newState) => {
             setProgress(prev => ({ ...prev, [key]: newState }));
           });
+          // Back from the Play Store after "Resubscribe": re-check so auto-renew shows as on again.
+          if (awaitingPlayResubscribeRef.current && playPurchaseRef.current) {
+            awaitingPlayResubscribeRef.current = false;
+            setPlayRecheckTick(t => t + 1);
+          }
         }
       });
 
@@ -570,6 +560,10 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
           }
         }
         setXp(pData.xp || 0);
+
+        playPurchaseRef.current = pData.paymentProvider === 'google_play' && pData.playPurchaseToken
+          ? { purchaseToken: pData.playPurchaseToken, productIdentifier: pData.playProductId || (pData.premiumPlanTier === 'yearly' ? 'yearly_premium' : 'monthly_premium') }
+          : null;
 
         if (pData.isPremium === true && pData.paymentProvider === 'google_play' && pData.playPurchaseToken && !playSyncedThisSessionRef.current) {
           playSyncedThisSessionRef.current = true;
@@ -1386,6 +1380,38 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     } finally {
       setIsLoading(false);
     }
+  };
+
+  // Runs the Play re-check requested by the app-resume listener above.
+  useEffect(() => {
+    if (playRecheckTick === 0 || !playPurchaseRef.current) return;
+    verifyAndActivateGooglePlayPurchase(playPurchaseRef.current).catch((err) => {
+      console.warn("Play re-check after resubscribe:", err?.message || err);
+    });
+  }, [playRecheckTick]);
+
+  // Play lets a cancelled subscription be restored ("Resubscribe") until it expires.
+  const handlePlayResubscribe = async () => {
+    awaitingPlayResubscribeRef.current = true;
+    const sku = playPurchaseRef.current?.productIdentifier;
+    try {
+      if (Capacitor.isNativePlatform()) {
+        await NativePurchases.manageSubscriptions();
+        return;
+      }
+    } catch (err) {
+      console.warn("Native manageSubscriptions fallback to URL:", err?.message || err);
+    }
+    window.open(`https://play.google.com/store/account/subscriptions?package=com.fireapps.monthlyplanner${sku ? `&sku=${sku}` : ''}`, '_blank', 'noopener,noreferrer');
+  };
+
+  // When Premium ends: Play's real expiry if we have it, else one term after activation.
+  const getPremiumEndDate = () => {
+    if (subscriptionDetails.paymentProvider === 'google_play' && subscriptionDetails.expiryTime) {
+      const d = new Date(subscriptionDetails.expiryTime);
+      if (!isNaN(d)) return d.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+    }
+    return getSubscriptionTermDate(subscriptionDetails.activationDate, subscriptionDetails.planTier);
   };
 
   const handleCancelSubscription = async () => {
@@ -2515,8 +2541,32 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                         color: '#ef4444',
                         fontWeight: '600'
                       }}>
-                        ⚠️ Auto-renewal is cancelled. Your premium membership access remains fully active until <strong>{getSubscriptionTermDate(subscriptionDetails.activationDate, subscriptionDetails.planTier)}</strong>. Your mandate has been terminated.
+                        ⚠️ Auto-renewal is off. Premium stays fully active until <strong>{getPremiumEndDate()}</strong>, and you won't be charged again.
+                        {subscriptionDetails.paymentProvider === 'google_play'
+                          ? ' Changed your mind? Resubscribe in Google Play before then to keep Premium without a break.'
+                          : ' You can subscribe again once this date has passed.'}
                       </div>
+                    )}
+
+                    {subscriptionDetails.cancelAtCycleEnd && subscriptionDetails.paymentProvider === 'google_play' && (
+                      <button
+                        type="button"
+                        onClick={handlePlayResubscribe}
+                        style={{
+                          marginTop: '12px',
+                          width: '100%',
+                          background: '#10b981',
+                          color: '#ffffff',
+                          border: 'none',
+                          padding: '10px 16px',
+                          borderRadius: '10px',
+                          fontSize: '14px',
+                          fontWeight: '700',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        🔄 Resubscribe in Google Play
+                      </button>
                     )}
                   </div>
 
@@ -2609,13 +2659,19 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                         <strong>When will I be charged?</strong>
                         <div style={{ marginTop: '2px', fontSize: '11.5px' }}>
                           {subscriptionDetails.paymentProvider === 'google_play'
-                            ? 'Google Play manages your renewal schedule automatically based on your activation date.'
+                            ? (subscriptionDetails.cancelAtCycleEnd
+                              ? 'Never again, unless you resubscribe. Auto-renewal is off.'
+                              : 'Google Play renews your plan automatically at the end of each billing period.')
                             : 'Razorpay schedules renewal automatically based on your activation date.'}
                         </div>
                       </div>
                       <div>
                         <strong>How do I get invoices?</strong>
-                        <div style={{ marginTop: '2px', fontSize: '11.5px' }}>Transaction receipts are dispatched to your registered email {user?.email} automatically.</div>
+                        <div style={{ marginTop: '2px', fontSize: '11.5px' }}>
+                          {subscriptionDetails.paymentProvider === 'google_play'
+                            ? 'Google Play emails a receipt to your Google account for every payment. Your order history is in Play Store → Payments & subscriptions.'
+                            : `Transaction receipts are sent to your registered email ${user?.email || ''} automatically.`}
+                        </div>
                       </div>
                     </div>
                   </div>

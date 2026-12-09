@@ -11,9 +11,9 @@ body {
   max-width: 100%;
   margin: 0 auto;
   padding: 24px;
-  /* Capacitor sets --safe-area-inset-* on older Android WebViews where env() reports 0 */
-  padding-top: calc(24px + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
-  padding-bottom: calc(24px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+  /* On Android the native layer pads the app below the system bars, so env() is 0 there */
+  padding-top: calc(24px + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   box-sizing: border-box;
   background-color: #f1f5f9;
   min-height: 100vh;
@@ -2478,7 +2478,7 @@ body {
 @media (max-width: 768px) {
   .notifications-dropdown {
     position: fixed !important;
-    top: calc(90px + var(--safe-area-inset-top, env(safe-area-inset-top, 0px))) !important;
+    top: 90px !important;
     left: 16px !important;
     right: 16px !important;
     width: auto !important;

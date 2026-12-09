@@ -7,6 +7,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(HabitWidgetPlugin.class);
+        registerPlugin(SystemBarColorPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

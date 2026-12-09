@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Overrides Capacitor's defaults. colorPrimaryDark is the status bar colour on Android 14 and older. -->
+    <color name="colorPrimary">#207585</color>
+    <color name="colorPrimaryDark">#0B1329</color>
+    <color name="colorAccent">#F48C24</color>
+</resources>

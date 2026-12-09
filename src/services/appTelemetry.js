@@ -21,8 +21,8 @@ export async function initializeUserTelemetry(user) {
   try {
     const isNative = Capacitor.isNativePlatform();
     const platform = isNative ? Capacitor.getPlatform() : 'web';
-    let appVersion = '1.0.9';
-    let appBuildCode = 10;
+    let appVersion = '1.0.10';
+    let appBuildCode = 11;
 
     if (isNative) {
       try {

@@ -13,6 +13,8 @@
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
+        <!-- Status bar colour on Android 14 and older comes from colorPrimaryDark (AppCompat) -->
+        <item name="colorPrimaryDark">@color/colorPrimaryDark</item>
     </style>
 
 
