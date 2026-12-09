@@ -1,5 +1,15 @@
 [
   {
+    "versionName": "1.0.9",
+    "versionCode": 10,
+    "notes": "v1.0.9: R8 code shrinking (Play DEX optimization), SystemBars instead of deprecated status-bar plugin, edge-to-edge safe areas",
+    "fileName": "app-release.aab",
+    "fileSize": "6.50 MB",
+    "playTrack": "internal",
+    "status": "built",
+    "timestamp": "2026-12-09T11:12:25.025Z"
+  },
+  {
     "versionName": "1.0.8",
     "versionCode": 9,
     "notes": "v1.0.8: Google-first login with auto account picker, logo loading screen, no automatic trial, billing/security fixes",
