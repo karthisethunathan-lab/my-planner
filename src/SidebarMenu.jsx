@@ -101,13 +101,6 @@ export default function SidebarMenu({
             ? <Item icon={icons.crown} label="Manage Subscription" tone="gold" onClick={onManageSubscription} />
             : <Item icon={icons.crown} label="Go Premium" tone="premium-cta" onClick={onGoPremium} trailing={<span className="sb-cta-pill">Upgrade</span>} />}
 
-          <button type="button" className="sb-item" role="switch" aria-checked={isDarkMode} onClick={onToggleTheme}>
-            <span className="sb-item-icon">{icons.moon}</span>
-            <span className="sb-item-label">Dark Mode</span>
-            {!isPremium && <span className="sb-trailing-lock">{icons.lock}</span>}
-            <span className={`sb-switch ${isDarkMode ? 'on' : ''}`} aria-hidden="true"><span className="sb-switch-knob" /></span>
-          </button>
-
           {isAdmin && <Item icon={icons.admin} label="Admin Dashboard" tone="admin" onClick={onOpenAdmin} trailing={<span className="sb-chevron">{icons.chevron}</span>} />}
 
           <div className="sb-section-label">More</div>
@@ -118,6 +111,12 @@ export default function SidebarMenu({
         </nav>
 
         <footer className="sb-footer">
+          <button type="button" className="sb-item sb-theme-toggle" role="switch" aria-checked={isDarkMode} onClick={onToggleTheme}>
+            <span className="sb-item-icon">{icons.moon}</span>
+            <span className="sb-item-label">Dark Mode</span>
+            {!isPremium && <span className="sb-trailing-lock">{icons.lock}</span>}
+            <span className={`sb-switch ${isDarkMode ? 'on' : ''}`} aria-hidden="true"><span className="sb-switch-knob" /></span>
+          </button>
           <button type="button" className={`sb-logout ${isGuest ? 'guest' : ''}`} onClick={onLogout}>
             {isGuest ? icons.login : icons.logout}
             <span>{isGuest ? 'Sign In / Register' : 'Log Out'}</span>

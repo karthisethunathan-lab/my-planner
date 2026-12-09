@@ -81,6 +81,18 @@ const HABIT_SUGGESTIONS_POOL = [
   { name: "🏆 Review your main vision goals for this year", freqType: "weekly", freqValue: 1 }
 ];
 
+// Completed daily tasks are kept for 7 days (today + the 6 days before), then dropped.
+const HISTORY_DAYS = 7;
+const completedDayAge = (task) => {
+  const done = new Date(task.completedDate || '');
+  if (Number.isNaN(done.getTime())) return Infinity;
+  done.setHours(0, 0, 0, 0);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  return Math.round((today.getTime() - done.getTime()) / 86400000);
+};
+const isTaskInHistoryWindow = (task) => !task.isCompleted || completedDayAge(task) < HISTORY_DAYS;
+const pruneExpiredDailyTasks = (tasks) => (Array.isArray(tasks) ? tasks.filter(isTaskInHistoryWindow) : []);
+
 const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, toggleTheme }) => {
   // Keep a ref of isDarkMode so Firestore listeners can read the current value without stale closures
   const isDarkModeRef = React.useRef(isDarkMode);
@@ -136,6 +148,23 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   const [selectedMonth, setSelectedMonth] = useState(today.getMonth());
   const [selectedYear, setSelectedYear] = useState(today.getFullYear());
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  // Sticky header: hides while scrolling down, comes back as soon as the user scrolls up
+  const [isHeaderHidden, setIsHeaderHidden] = useState(false);
+  const [isHeaderScrolled, setIsHeaderScrolled] = useState(false);
+  useEffect(() => {
+    let lastY = window.scrollY;
+    const onScroll = () => {
+      const y = Math.max(0, window.scrollY);
+      const delta = y - lastY;
+      setIsHeaderScrolled(y > 8);
+      if (y < 80) setIsHeaderHidden(false);
+      else if (delta > 6) setIsHeaderHidden(true);
+      else if (delta < -6) setIsHeaderHidden(false);
+      if (Math.abs(delta) > 6 || y < 80) lastY = y;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
   // Read marker captured when the notification panel opens, so new items stay highlighted while it is open.
   const [notifSeenBeforeOpenMs, setNotifSeenBeforeOpenMs] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
@@ -449,7 +478,11 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       setEditUsername(activeAccountName);
       setEditDob(pData.dob || '');
       setSystemAlertLogs([]);
-      setDailyTasks(pData.dailyTasks || []);
+      const guestTasks = pruneExpiredDailyTasks(pData.dailyTasks);
+      setDailyTasks(guestTasks);
+      if (Array.isArray(pData.dailyTasks) && guestTasks.length !== pData.dailyTasks.length) {
+        localStorage.setItem('guest_user_profile', JSON.stringify({ ...pData, dailyTasks: guestTasks }));
+      }
       setSubscriptionDetails({
         id: '', status: '', planTier: '', activationDate: '', cancelledDate: '', cancelAtCycleEnd: false, paymentProvider: 'razorpay', expiryTime: ''
       });
@@ -530,7 +563,12 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         setEditDob(pData.dob || '');
         setSystemAlertLogs(pData.systemAlertLogs || []);
         setAlertsLastSeenAt(pData.alertsLastSeenAt || null);
-        setDailyTasks(pData.dailyTasks || []);
+        const liveTasks = pruneExpiredDailyTasks(pData.dailyTasks);
+        setDailyTasks(liveTasks);
+        if (Array.isArray(pData.dailyTasks) && liveTasks.length !== pData.dailyTasks.length) {
+          // Drop history older than 7 days from storage too, as the page promises
+          updateDoc(userProfileRef, { dailyTasks: liveTasks }).catch(err => console.warn('Could not prune old daily tasks:', err));
+        }
 
         setSubscriptionDetails({
           id: pData.razorpaySubscriptionId || pData.playOrderId || '',
@@ -1657,7 +1695,10 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   else if (currentProgressPercentage >= 50) { currentStatusText = "Behind Target"; currentStatusClass = "status-text-fair"; }
 
   const todaysChecklistTasks = dailyTasks.filter(t => !t.isCompleted);
-  const historicSevenDayCompletedTasks = dailyTasks.filter(t => t.isCompleted);
+  // Newest first; only tasks completed in the last 7 days (the JSX reverses, so sort oldest→newest here)
+  const historicSevenDayCompletedTasks = dailyTasks
+    .filter(t => t.isCompleted && completedDayAge(t) < HISTORY_DAYS)
+    .sort((a, b) => completedDayAge(b) - completedDayAge(a));
 
   const activeXp = xp;
   const progressInfo = getLevelProgressInfo(activeXp);
@@ -1666,56 +1707,55 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   const totalMonthChecks = currentMonthCompletedKeys.length;
   const activeGoalsCount = safeGoals.length;
 
-  const badgesList = [
-    {
-      id: 'streak_starter',
-      name: 'Streak Starter',
-      description: 'Achieve a habit streak of 5 days or more',
-      icon: '🌱',
-      color: '#10b981',
-      isUnlocked: maxOverallStreak >= 5
-    },
-    {
-      id: 'streak_master',
-      name: 'Streak Master',
-      description: 'Achieve a habit streak of 15 days or more',
-      icon: '🔥',
-      color: '#f48c24',
-      isUnlocked: maxOverallStreak >= 15
-    },
-    {
-      id: 'consistency_rookie',
-      name: 'Consistency Rookie',
-      description: 'Complete 10 checklist check-ins in the current month',
-      icon: '⭐',
-      color: '#3b82f6',
-      isUnlocked: totalMonthChecks >= 10
-    },
-    {
-      id: 'habit_warrior',
-      name: 'Habit Warrior',
-      description: 'Complete 50 checklist check-ins in the current month',
-      icon: '⚔️',
-      color: '#8b5cf6',
-      isUnlocked: totalMonthChecks >= 50
-    },
-    {
-      id: 'consistency_king',
-      name: 'Consistency King',
-      description: 'Complete 150 checklist check-ins in the current month',
-      icon: '👑',
-      color: '#e11d48',
-      isUnlocked: totalMonthChecks >= 150
-    },
-    {
-      id: 'habit_scholar',
-      name: 'Habit Scholar',
-      description: 'Have 5 or more active habits configured at once',
-      icon: '🎓',
-      color: '#06b6d4',
-      isUnlocked: activeGoalsCount >= 5
-    }
+  // ---- Achievement badges (computed from the selected month + profile stats) ----
+  const dailyFrequencyGoals = safeGoals.filter(g => g.frequencyType === 'daily');
+  let perfectDayCount = 0;
+  const weekendDaysWithCheckIn = new Set();
+  for (let d = 1; d <= daysInMonth; d++) {
+    if (dailyFrequencyGoals.length > 0 && dailyFrequencyGoals.every(g => progress[`${selectedYear}-${selectedMonth}-${g.id}-${d}`])) perfectDayCount++;
+    const dow = new Date(selectedYear, selectedMonth, d).getDay();
+    if ((dow === 0 || dow === 6) && safeGoals.some(g => progress[`${selectedYear}-${selectedMonth}-${g.id}-${d}`])) weekendDaysWithCheckIn.add(d);
+  }
+  const perfectWeekCount = weeksData.filter(w => w.weekTotal > 0 && w.weekPct >= 100).length;
+  const reflectionNotesCount = Object.values(reasonNotes || {}).filter(v => typeof v === 'string' && v.trim()).length;
+  const currentLevelValue = calculateLevel(xp);
+  const tasksDoneThisWeek = historicSevenDayCompletedTasks.length;
+
+  const badgeDefs = [
+    // Streaks
+    { id: 'streak_starter', group: 'Streaks', name: 'Streak Starter', description: 'Reach a 5-day streak on any habit', icon: '🌱', color: '#10b981', value: maxOverallStreak, target: 5 },
+    { id: 'week_strong', group: 'Streaks', name: 'Week Strong', description: 'Reach a 7-day streak on any habit', icon: '📅', color: '#0ea5e9', value: maxOverallStreak, target: 7 },
+    { id: 'streak_master', group: 'Streaks', name: 'Streak Master', description: 'Reach a 15-day streak on any habit', icon: '🔥', color: '#f48c24', value: maxOverallStreak, target: 15 },
+    { id: 'unstoppable', group: 'Streaks', name: 'Unstoppable', description: 'Reach a 30-day streak on any habit', icon: '🚀', color: '#e11d48', value: maxOverallStreak, target: 30 },
+    // Check-ins
+    { id: 'consistency_rookie', group: 'Check-ins', name: 'Consistency Rookie', description: 'Complete 10 check-ins this month', icon: '⭐', color: '#3b82f6', value: totalMonthChecks, target: 10 },
+    { id: 'habit_warrior', group: 'Check-ins', name: 'Habit Warrior', description: 'Complete 50 check-ins this month', icon: '⚔️', color: '#8b5cf6', value: totalMonthChecks, target: 50 },
+    { id: 'century_club', group: 'Check-ins', name: 'Century Club', description: 'Complete 100 check-ins this month', icon: '💯', color: '#14b8a6', value: totalMonthChecks, target: 100 },
+    { id: 'consistency_king', group: 'Check-ins', name: 'Consistency King', description: 'Complete 150 check-ins this month', icon: '👑', color: '#e11d48', value: totalMonthChecks, target: 150 },
+    { id: 'weekend_warrior', group: 'Check-ins', name: 'Weekend Warrior', description: 'Check in on 4 weekend days this month', icon: '🏖️', color: '#f59e0b', value: weekendDaysWithCheckIn.size, target: 4 },
+    // Monthly goals
+    { id: 'halfway_hero', group: 'Monthly goals', name: 'Halfway Hero', description: "Reach 50% of this month's target", icon: '🌓', color: '#6366f1', value: completionPercentage, target: 50, unit: '%' },
+    { id: 'high_achiever', group: 'Monthly goals', name: 'High Achiever', description: "Reach 75% of this month's target", icon: '🎯', color: '#0891b2', value: completionPercentage, target: 75, unit: '%' },
+    { id: 'perfectionist', group: 'Monthly goals', name: 'Perfectionist', description: "Reach 90% of this month's target", icon: '💎', color: '#7c3aed', value: completionPercentage, target: 90, unit: '%' },
+    { id: 'perfect_day', group: 'Monthly goals', name: 'Perfect Day', description: 'Tick every daily habit on the same day', icon: '☀️', color: '#eab308', value: perfectDayCount, target: 1 },
+    { id: 'perfect_ten', group: 'Monthly goals', name: 'Perfect Ten', description: 'Have 10 perfect days in one month', icon: '🌟', color: '#f97316', value: perfectDayCount, target: 10 },
+    { id: 'flawless_week', group: 'Monthly goals', name: 'Flawless Week', description: "Hit 100% of a week's target", icon: '🏅', color: '#22c55e', value: perfectWeekCount, target: 1 },
+    { id: 'month_closer', group: 'Monthly goals', name: 'Month Closer', description: 'Mark a month as completed', icon: '🏁', color: '#475569', value: isMonthLocked ? 1 : 0, target: 1 },
+    // Habits & reflection
+    { id: 'first_step', group: 'Habits & reflection', name: 'First Step', description: 'Add your first habit', icon: '👣', color: '#84cc16', value: activeGoalsCount, target: 1 },
+    { id: 'habit_scholar', group: 'Habits & reflection', name: 'Habit Scholar', description: 'Track 5 habits at once', icon: '🎓', color: '#06b6d4', value: activeGoalsCount, target: 5 },
+    { id: 'habit_architect', group: 'Habits & reflection', name: 'Habit Architect', description: 'Track 10 habits at once', icon: '🏗️', color: '#a855f7', value: activeGoalsCount, target: 10 },
+    { id: 'reflective_mind', group: 'Habits & reflection', name: 'Reflective Mind', description: 'Write 5 notes on missed days this month', icon: '📝', color: '#64748b', value: reflectionNotesCount, target: 5 },
+    { id: 'task_tamer', group: 'Habits & reflection', name: 'Task Tamer', description: 'Finish 10 daily tasks within 7 days', icon: '✅', color: '#10b981', value: tasksDoneThisWeek, target: 10 },
+    // Levels
+    { id: 'rising_star', group: 'Levels', name: 'Rising Star', description: 'Reach Level 3', icon: '✨', color: '#f59e0b', value: currentLevelValue, target: 3, unit: 'lvl' },
+    { id: 'seasoned_pro', group: 'Levels', name: 'Seasoned Pro', description: 'Reach Level 5', icon: '🧭', color: '#0ea5e9', value: currentLevelValue, target: 5, unit: 'lvl' },
+    { id: 'legend', group: 'Levels', name: 'Legend', description: 'Reach Level 10', icon: '🏆', color: '#f48c24', value: currentLevelValue, target: 10, unit: 'lvl' },
   ];
+  const badgesList = badgeDefs.map(b => ({ ...b, isUnlocked: b.value >= b.target, pct: Math.min(100, Math.round((Math.max(0, b.value) / b.target) * 100)) }));
+  const unlockedBadgeCount = badgesList.filter(b => b.isUnlocked).length;
+  const badgeGroups = [...new Set(badgesList.map(b => b.group))];
+  const formatBadgeProgress = (b) => b.unit === '%' ? `${Math.min(b.value, b.target)}% / ${b.target}%` : b.unit === 'lvl' ? `Level ${Math.min(b.value, b.target)} / ${b.target}` : `${Math.min(b.value, b.target)} / ${b.target}`;
 
   if (!user || isLoading) return <LoadingScreen message="Syncing your habits…" />;
 
@@ -1763,211 +1803,98 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         </div>
       )}
 
-      {isPaywallOpen && (
-        <div 
-          className="profile-modal-overlay dynamic-premium-paywall-modal-container" 
-          style={{ zIndex: 100000, overflowY: 'auto', padding: '16px', boxSizing: 'border-box' }}
-          onClick={() => setIsPaywallOpen(false)}
-        >
-          <div 
-            className="profile-modal-card premium-paywall-visual-card" 
-            style={{ 
-              maxWidth: '460px', 
-              width: '100%',
-              padding: windowWidth <= 600 ? '24px 20px' : '28px 28px', 
-              minHeight: Capacitor.isNativePlatform() ? '500px' : 'auto',
-              maxHeight: '92dvh',
-              overflowY: 'auto',
-              display: 'flex', 
-              flexDirection: 'column', 
-              gap: '12px',
-              position: 'relative'
-            }}
-            onClick={(e) => e.stopPropagation()}
+      {isPaywallOpen && (() => {
+        const isFullScreenSheet = windowWidth <= 600 || Capacitor.isNativePlatform();
+        const monthlyPriceLabel = Capacitor.isNativePlatform() && playPrices.monthly ? playPrices.monthly : '₹19';
+        const yearlyPriceLabel = Capacitor.isNativePlatform() && playPrices.yearly ? playPrices.yearly : '₹129';
+        const busy = isLoading || restoringPurchases;
+        const plans = [
+          { id: 'monthly', name: 'Monthly', was: '₹79', price: monthlyPriceLabel, per: '/ month', save: 'Save 75%' },
+          { id: 'yearly', name: 'Yearly', was: '₹799', price: yearlyPriceLabel, per: '/ year', save: 'Save 83%', flag: 'Best value' },
+        ];
+        const selectedPlan = plans.find(p => p.id === selectedBillingPeriod) || plans[0];
+        const benefits = [
+          { icon: '✨', title: 'Unlimited habits', sub: 'Track as many routines as you like, every month.' },
+          { icon: '📊', title: 'Advanced charts & trends', sub: 'Weekly pace, streaks and progress at a glance.' },
+          { icon: '✅', title: 'Daily Tasks checklist', sub: 'A quick to-do list alongside your habits.' },
+          { icon: '🌙', title: 'Dark mode', sub: 'Easy on the eyes, day or night.' },
+          { icon: '☁️', title: 'Private cloud sync', sub: 'Your planner on every device you sign in to.' },
+          ...(!Capacitor.isNativePlatform() ? [{ icon: '📱', title: 'Android app', sub: 'Take your planner with you on the go.' }] : []),
+        ];
+        return (
+          <div
+            className={`pw-overlay ${isFullScreenSheet ? 'is-fullscreen' : ''} ${isDarkMode ? 'dark' : ''}`}
+            onClick={() => setIsPaywallOpen(false)}
           >
-            <button 
-              type="button" 
-              className="close-modal-x-btn" 
-              onClick={() => setIsPaywallOpen(false)}
-              style={{
-                position: 'absolute',
-                top: '12px',
-                right: '12px',
-                background: isDarkMode ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)',
-                border: 'none',
-                width: '32px',
-                height: '32px',
-                borderRadius: '50%',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '16px',
-                color: isDarkMode ? '#94a3b8' : '#64748b',
-                zIndex: 10
-              }}
-              aria-label="Close"
-            >
-              ✕
-            </button>
+            <div className="pw-sheet" role="dialog" aria-modal="true" aria-labelledby="pw-title" onClick={(e) => e.stopPropagation()}>
+              <button type="button" className="pw-close" onClick={() => setIsPaywallOpen(false)} aria-label="Close">✕</button>
 
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', paddingRight: '20px', paddingLeft: '20px' }}>
-              <span style={{ fontSize: '22px' }}>👑</span>
-              <h2 className="premium-paywall-headline" style={{ fontSize: '19px', margin: 0 }}>Activate Premium</h2>
-            </div>
-            
-            <p className="paywall-triggered-reason-caption" style={{ fontSize: '12.5px', padding: '6px 10px', margin: 0, textAlign: 'center' }}>
-              {paywallReason || "Unlock extensive metrics and infinite planning fields."}
-            </p>
+              <div className="pw-scroll">
+                <header className="pw-hero">
+                  <img src="/logo.png" alt="" className="pw-hero-logo" />
+                  <span className="pw-kicker">👑 Monthly Planner Premium</span>
+                  <h2 id="pw-title" className="pw-title">Build habits without limits</h2>
+                  <p className="pw-reason">{paywallReason || 'Unlock extensive metrics and infinite planning fields.'}</p>
+                </header>
 
-            <div style={{
-              margin: '2px 0',
-              padding: '12px 14px',
-              backgroundColor: isDarkMode ? '#0f172a' : '#f8fafc',
-              border: `1px solid ${isDarkMode ? '#1e293b' : '#e2e8f0'}`,
-              borderRadius: '8px',
-              fontSize: '11.5px',
-              color: isDarkMode ? '#cbd5e1' : '#475569',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '8px',
-              textAlign: 'left'
-            }}>
-              <strong style={{ color: isDarkMode ? '#f8fafc' : '#0f172a', display: 'block', fontSize: '12px' }}>
-                🌟 Premium Member Benefits:
-              </strong>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px 10px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>✨ Infinite Habits & Matrix</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>📊 Advanced charts & Trends</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>☁️ Private Cloud Sync</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>✅ Daily Tasks & Checklist</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>🌙 Dark Mode & Themes</div>
-                {!Capacitor.isNativePlatform() && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontWeight: 'bold', color: '#f48c24' }}>📱 Android Mobile App</div>
-                )}
+                <ul className="pw-benefits">
+                  {benefits.map(b => (
+                    <li key={b.title}>
+                      <span className="pw-benefit-icon" aria-hidden="true">{b.icon}</span>
+                      <span className="pw-benefit-text"><strong>{b.title}</strong><span>{b.sub}</span></span>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="pw-section-label">Choose your plan <span className="pw-offer-pill">🔥 Launch offer</span></div>
+                <div className="pw-plans" role="radiogroup" aria-label="Choose a plan">
+                  {plans.map(p => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selectedBillingPeriod === p.id}
+                      className={`pw-plan ${selectedBillingPeriod === p.id ? 'is-selected' : ''}`}
+                      onClick={() => setSelectedBillingPeriod(p.id)}
+                    >
+                      {p.flag && <span className="pw-plan-flag">{p.flag}</span>}
+                      <span className="pw-plan-radio" aria-hidden="true" />
+                      <span className="pw-plan-name">{p.name}</span>
+                      <span className="pw-plan-was">{p.was}</span>
+                      <span className="pw-plan-price">{p.price}<small>{p.per}</small></span>
+                      <span className="pw-plan-save">{p.save}</span>
+                    </button>
+                  ))}
+                </div>
+                <p className="pw-fineprint">Renews automatically each {selectedPlan.id === 'monthly' ? 'month' : 'year'}. Cancel anytime from Manage Subscription.</p>
               </div>
-            </div>
 
-            <div style={{ backgroundColor: 'rgba(16, 185, 129, 0.12)', border: '1px dashed #10b981', borderRadius: '6px', padding: '8px', fontSize: '12px', color: isDarkMode ? '#cbd5e1' : '#334155', fontWeight: '600', textAlign: 'center' }}>
-              🔥 Save up to 83% on launch offer!
-            </div>
-
-            <div style={{ display: 'flex', gap: '6px', backgroundColor: isDarkMode ? '#0f172a' : '#f1f5f9', padding: '3px', borderRadius: '6px' }}>
-              <button
-                type="button"
-                onClick={() => setSelectedBillingPeriod('monthly')}
-                style={{ flex: 1, border: 'none', padding: '6px', borderRadius: '4px', cursor: 'pointer', fontSize: '12px', fontWeight: '700', transition: 'all 0.2s', backgroundColor: selectedBillingPeriod === 'monthly' ? (isDarkMode ? '#207585' : '#ffffff') : 'transparent', color: selectedBillingPeriod === 'monthly' ? (isDarkMode ? '#ffffff' : '#207585') : '#64748b', boxShadow: selectedBillingPeriod === 'monthly' && !isDarkMode ? '0 1px 2px rgba(0,0,0,0.1)' : 'none' }}
-              >
-                📅 Monthly Pass
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedBillingPeriod('yearly')}
-                style={{ flex: 1, border: 'none', padding: '6px', borderRadius: '4px', cursor: 'pointer', fontSize: '12px', fontWeight: '700', transition: 'all 0.2s', backgroundColor: selectedBillingPeriod === 'yearly' ? (isDarkMode ? '#207585' : '#ffffff') : 'transparent', color: selectedBillingPeriod === 'yearly' ? (isDarkMode ? '#ffffff' : '#207585') : '#64748b', boxShadow: selectedBillingPeriod === 'yearly' && !isDarkMode ? '0 1px 2px rgba(0,0,0,0.1)' : 'none' }}
-              >
-                🚀 Yearly Pass
-              </button>
-            </div>
-
-            <div className="paywall-pricing-tier-box" style={{ margin: 0, padding: '10px', textAlign: 'center' }}>
-              {selectedBillingPeriod === 'monthly' ? (
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', marginBottom: '2px' }}>
-                    <span style={{ fontSize: '13px', color: '#64748b', textDecoration: 'line-through', fontWeight: '600' }}>₹79</span>
-                    <span style={{ fontSize: '11px', color: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.15)', padding: '1px 4px', borderRadius: '4px', fontWeight: '700' }}>Save 75%</span>
-                  </div>
-                  <div className="tier-price-row" style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'center', gap: '2px' }}>
-                    {Capacitor.isNativePlatform() && playPrices.monthly ? (
-                      <span className="price-integer" style={{ fontSize: '24px', fontWeight: '800' }}>{playPrices.monthly}</span>
-                    ) : (
-                      <>
-                        <span className="price-symbol" style={{ fontSize: '14px', fontWeight: 'bold' }}>₹</span>
-                        <span className="price-integer" style={{ fontSize: '24px', fontWeight: '800' }}>19</span>
-                      </>
-                    )}
-                    <span className="price-frequency" style={{ fontSize: '12px', color: '#64748b' }}>/ month</span>
-                  </div>
-                </div>
-              ) : (
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', marginBottom: '2px' }}>
-                    <span style={{ fontSize: '13px', color: '#64748b', textDecoration: 'line-through', fontWeight: '600' }}>₹799</span>
-                    <span style={{ fontSize: '11px', color: '#f48c24', backgroundColor: 'rgba(244, 140, 36, 0.15)', padding: '1px 4px', borderRadius: '4px', fontWeight: '700' }}>Save 83%</span>
-                  </div>
-                  <div className="tier-price-row" style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'center', gap: '2px' }}>
-                    {Capacitor.isNativePlatform() && playPrices.yearly ? (
-                      <span className="price-integer" style={{ fontSize: '24px', fontWeight: '800' }}>{playPrices.yearly}</span>
-                    ) : (
-                      <>
-                        <span className="price-symbol" style={{ fontSize: '14px', fontWeight: 'bold' }}>₹</span>
-                        <span className="price-integer" style={{ fontSize: '24px', fontWeight: '800' }}>129</span>
-                      </>
-                    )}
-                    <span className="price-frequency" style={{ fontSize: '12px', color: '#64748b' }}>/ year</span>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="modal-action-buttons-wrapper paywall-action-layout" style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '4px' }}>
-              <button
-                type="button"
-                className="btn-modal-save primary-paywall-checkout-trigger"
-                onClick={executeRazorpayPremiumCheckout}
-                disabled={isLoading || restoringPurchases}
-                style={{ width: '100%', height: '36px', fontSize: '13px', fontWeight: 'bold', background: '#f48c24', borderColor: '#f48c24', borderRadius: '6px', cursor: (isLoading || restoringPurchases) ? 'not-allowed' : 'pointer', opacity: (isLoading || restoringPurchases) ? 0.7 : 1 }}
-              >
-                {isLoading ? "⏳ Opening Checkout..." : "🚀 Start Premium Membership"}
-              </button>
-              {Capacitor.isNativePlatform() && (
-                <button
-                  type="button"
-                  onClick={handleRestorePlayPurchases}
-                  disabled={restoringPurchases || isLoading}
-                  style={{ width: '100%', border: `1px solid ${isDarkMode ? '#334155' : '#cbd5e1'}`, background: 'transparent', color: isDarkMode ? '#cbd5e1' : '#334155', fontSize: '12px', fontWeight: '600', borderRadius: '6px', cursor: (restoringPurchases || isLoading) ? 'not-allowed' : 'pointer', padding: '7px 0', opacity: restoringPurchases ? 0.7 : 1 }}
-                >
-                  {restoringPurchases ? "⏳ Checking Google Play..." : "🔄 Restore Google Play Purchase"}
+              <footer className="pw-actions">
+                <button type="button" className="pw-cta" onClick={executeRazorpayPremiumCheckout} disabled={busy}>
+                  {isLoading ? '⏳ Opening checkout…' : `Get Premium · ${selectedPlan.price} ${selectedPlan.per}`}
                 </button>
-              )}
-              {!trialActivationDate && (
-                <button
-                  type="button"
-                  className="btn-modal-save trial-paywall-checkout-trigger"
-                  onClick={handleActivateTrial}
-                  style={{ 
-                    width: '100%', 
-                    height: '36px', 
-                    fontSize: '13px', 
-                    fontWeight: 'bold', 
-                    background: '#10b981', 
-                    borderColor: '#10b981', 
-                    color: '#ffffff', 
-                    borderRadius: '6px', 
-                    border: '1px solid #10b981', 
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px'
-                  }}
-                >
-                  🎁 Activate 3-Day Free Trial
-                </button>
-              )}
-              <button
-                type="button"
-                className="btn-modal-cancel close-paywall-gate-btn"
-                onClick={() => setIsPaywallOpen(false)}
-                style={{ width: '100%', border: 'none', background: 'transparent', color: '#64748b', fontSize: '11px', cursor: 'pointer', padding: '4px 0' }}
-              >
-                Continue with Limited Free Account
-              </button>
+                {!trialActivationDate && (
+                  <button type="button" className="pw-trial" onClick={handleActivateTrial} disabled={busy}>
+                    🎁 Try it free for 3 days
+                  </button>
+                )}
+                <div className="pw-actions-row">
+                  {Capacitor.isNativePlatform() && (
+                    <button type="button" className="pw-link" onClick={handleRestorePlayPurchases} disabled={busy}>
+                      {restoringPurchases ? 'Checking Google Play…' : 'Restore purchase'}
+                    </button>
+                  )}
+                  <button type="button" className="pw-link" onClick={() => setIsPaywallOpen(false)}>
+                    Continue with free plan
+                  </button>
+                </div>
+              </footer>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
-      <div className="top-navigation-bar">
+      <div className={`top-navigation-bar header-autohide ${isHeaderHidden && !showNotifications && !isMenuOpen ? 'is-hidden' : ''} ${isHeaderScrolled ? 'is-scrolled' : ''}`}>
         <div className="top-bar-left-side" onClick={handleNavigateHome} style={{ cursor: 'pointer' }}>
           <button className={`menu-hamburger-btn ${isMenuOpen ? 'open' : ''}`} onClick={(e) => { e.stopPropagation(); setIsMenuOpen(!isMenuOpen); }} style={{ position: 'relative' }}>
             <span className="hamburger-line"></span>
@@ -1989,27 +1916,25 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
           </button>
           <div className="logo-branding-wrapper">
             <img src="/logo.png" alt="App Logo" className="header-app-logo-img" />
-            <div className="header-text-column">
+            <div className="header-text-column header-title-inline">
               <h1 className="main-app-title">Monthly Planner</h1>
 
               {isPremium ? (
                 <button
                   type="button"
                   onClick={(e) => { e.stopPropagation(); setIsSubscriptionModalOpen(true); }}
-                  className="premium-inline-badge-text unified-premium-badge"
-                  style={{ cursor: 'pointer', border: 'none', display: 'inline-flex', alignItems: 'center', transition: 'transform 0.15s ease' }}
-                  onMouseOver={(e) => e.currentTarget.style.transform = 'scale(1.05)'}
-                  onMouseOut={(e) => e.currentTarget.style.transform = 'scale(1)'}
-                  title="Click to manage subscription"
+                  className="header-plan-chip is-premium"
+                  title="Manage subscription"
                 >
-                  👑 PREMIUM
+                  <span aria-hidden="true">👑</span> Premium
                 </button>
               ) : (
                 <button
+                  type="button"
                   onClick={(e) => { e.stopPropagation(); triggerPremiumBlockGate("Unlock infinite routines and smart analytics."); }}
-                  className="submenu-link-btn highlight-submenu-btn upgrade-cta-topbar-button mobile-nested-upgrade-cta"
+                  className="header-plan-chip is-upgrade"
                 >
-                  ⭐ Go Premium
+                  <span aria-hidden="true">⭐</span> Go Premium
                 </button>
               )}
             </div>
@@ -2364,23 +2289,30 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       )}
 
       {isSubscriptionModalOpen && (
-        <div className="profile-modal-overlay" style={{ zIndex: 100000 }}>
-          <div className="profile-modal-card" style={{ 
-            maxWidth: '650px', 
-            width: '90%', 
-            padding: '20px 24px', 
-            maxHeight: '85vh', 
-            overflowY: 'auto', 
-            boxSizing: 'border-box' 
-          }}>
-            <div className="profile-modal-header">
-              <h3 style={{ color: isDarkMode ? '#f8fafc' : '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-                👑 Premium Subscription Pass
-              </h3>
-              <button type="button" className="close-modal-x-btn" onClick={() => setIsSubscriptionModalOpen(false)}>✕</button>
-            </div>
+        <div
+          className={`pw-overlay ${(windowWidth <= 600 || Capacitor.isNativePlatform()) ? 'is-fullscreen' : ''} ${isDarkMode ? 'dark' : ''}`}
+          onClick={() => setIsSubscriptionModalOpen(false)}
+        >
+          <div className="pw-sheet sub-sheet" role="dialog" aria-modal="true" aria-labelledby="sub-title" onClick={(e) => e.stopPropagation()}>
+            <header className="sub-topbar">
+              <button type="button" className="sub-back" onClick={() => setIsSubscriptionModalOpen(false)} aria-label="Close">←</button>
+              <h3 id="sub-title">Manage Subscription</h3>
+            </header>
 
-            <div style={{ marginTop: '16px' }}>
+            <div className="pw-scroll sub-scroll">
+              <div className="sub-hero">
+                <img src="/logo.png" alt="" className="sub-hero-logo" />
+                <div>
+                  <div className="sub-hero-kicker">👑 Monthly Planner Premium</div>
+                  <div className="sub-hero-plan">
+                    {isTrialUser ? 'Free trial' : subscriptionDetails.planTier === 'monthly' ? 'Monthly plan' : subscriptionDetails.planTier === 'yearly' ? 'Yearly plan' : 'Premium'}
+                  </div>
+                  <div className={`sub-hero-status ${subscriptionDetails.cancelAtCycleEnd ? 'is-ending' : 'is-active'}`}>
+                    {isTrialUser ? 'Trial active' : subscriptionDetails.cancelAtCycleEnd ? `Ends ${getPremiumEndDate()}` : 'Active'}
+                  </div>
+                </div>
+              </div>
+            <div className="sub-body">
               {isTrialUser ? (
                 <>
                   <div style={{
@@ -2710,6 +2642,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                 </>
               )}
             </div>
+            </div>
           </div>
         </div>
       )}
@@ -2782,57 +2715,52 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
               )}
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px', marginTop: '8px' }}>
-              {badgesList.map(badge => {
-                return (
-                  <div 
-                    key={badge.id} 
-                    className="badge-card-item" 
-                    style={{ 
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      gap: '16px', 
-                      padding: '16px', 
-                      borderRadius: '12px', 
-                      backgroundColor: isDarkMode ? '#1e293b' : '#f8fafc', 
-                      border: badge.isUnlocked 
-                        ? `2px solid ${badge.color}` 
-                        : `2px dashed ${isDarkMode ? '#334155' : '#e2e8f0'}`,
-                      opacity: badge.isUnlocked ? 1 : 0.6,
-                      transition: 'transform 0.2s, box-shadow 0.2s',
-                      boxShadow: badge.isUnlocked ? `0 4px 12px rgba(0,0,0,0.05)` : 'none'
-                    }}
-                    onMouseOver={(e) => { if (badge.isUnlocked) { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = `0 6px 16px rgba(0,0,0,0.1)`; } }}
-                    onMouseOut={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = badge.isUnlocked ? `0 4px 12px rgba(0,0,0,0.05)` : 'none'; }}
-                  >
-                    <div 
-                      style={{ 
-                        width: '56px', 
-                        height: '56px', 
-                        borderRadius: '50%', 
-                        display: 'flex', 
-                        alignItems: 'center', 
-                        justifyContent: 'center', 
-                        fontSize: '28px', 
-                        backgroundColor: badge.isUnlocked ? `${badge.color}20` : (isDarkMode ? '#0f172a' : '#e2e8f0'),
-                        color: badge.isUnlocked ? badge.color : '#94a3b8',
-                        flexShrink: 0
-                      }}
-                    >
-                      {badge.isUnlocked ? badge.icon : '🔒'}
-                    </div>
-                    <div style={{ flex: 1, textAlign: 'left' }}>
-                      <h4 style={{ margin: '0 0 4px 0', fontSize: '15px', fontWeight: 'bold', color: badge.isUnlocked ? (isDarkMode ? '#f8fafc' : '#0f172a') : '#64748b' }}>
-                        {badge.name}
-                      </h4>
-                      <p style={{ margin: 0, fontSize: '12px', color: '#64748b', lineHeight: '1.4' }}>
-                        {badge.description}
-                      </p>
-                    </div>
-                  </div>
-                );
-              })}
+            <div className="badge-summary">
+              <div className="badge-summary-top">
+                <span className="badge-summary-count"><strong>{unlockedBadgeCount}</strong> of {badgesList.length} badges earned</span>
+                <span className="badge-summary-month">{months[selectedMonth]} {selectedYear}</span>
+              </div>
+              <div className="badge-meter" role="progressbar" aria-valuemin={0} aria-valuemax={badgesList.length} aria-valuenow={unlockedBadgeCount} aria-label="Badges earned">
+                <div className="badge-meter-fill" style={{ width: `${Math.round((unlockedBadgeCount / badgesList.length) * 100)}%` }} />
+              </div>
+              <p className="badge-summary-hint">Monthly badges count the month you're viewing. Change month on the matrix to see other months.</p>
             </div>
+
+            {badgeGroups.map(group => {
+              const groupBadges = badgesList.filter(b => b.group === group);
+              return (
+                <section key={group} className="badge-group">
+                  <h3 className="badge-group-title">
+                    {group}
+                    <span>{groupBadges.filter(b => b.isUnlocked).length}/{groupBadges.length}</span>
+                  </h3>
+                  <div className="badge-grid">
+                    {groupBadges.map(badge => (
+                      <div
+                        key={badge.id}
+                        className={`badge-card-item ${badge.isUnlocked ? 'is-unlocked' : 'is-locked'}`}
+                        style={{ '--badge-color': badge.color }}
+                      >
+                        <div className="badge-icon" aria-hidden="true">
+                          <span className="badge-icon-glyph">{badge.icon}</span>
+                          {!badge.isUnlocked && <span className="badge-lock">🔒</span>}
+                        </div>
+                        <div className="badge-body">
+                          <h4>{badge.name}{badge.isUnlocked && <span className="badge-earned-tag">Earned</span>}</h4>
+                          <p>{badge.description}</p>
+                          {!badge.isUnlocked && (
+                            <div className="badge-progress">
+                              <div className="badge-progress-track"><div className="badge-progress-fill" style={{ width: `${badge.pct}%` }} /></div>
+                              <span>{formatBadgeProgress(badge)}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              );
+            })}
           </div>
         </div>
       ) : currentActiveView === 'dailyTasks' && isPremium ? (
