@@ -1,5 +1,15 @@
 [
   {
+    "versionName": "1.0.8",
+    "versionCode": 9,
+    "notes": "v1.0.8: Google-first login with auto account picker, logo loading screen, no automatic trial, billing/security fixes",
+    "fileName": "app-release.aab",
+    "fileSize": "7.48 MB",
+    "playTrack": "production",
+    "status": "built",
+    "timestamp": "2026-12-09T08:43:00.914Z"
+  },
+  {
     "versionName": "1.0.7",
     "versionCode": 8,
     "notes": "v1.0.7 with security hardening, Google Play purchaseState/priceString/Restore Purchases fixes, and backup protection",
