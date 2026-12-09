@@ -9,7 +9,8 @@ import { doc, getDoc, setDoc, updateDoc, collection, getDocs, onSnapshot, server
 import { signOut } from "firebase/auth";
 import { db, auth } from "./firebase";
 import './MonthlyPlanner.css';
-import PrivacyPolicy from './legal/PrivacyPolicy';
+import InfoPage from './legal/InfoPage';
+import SidebarMenu from './SidebarMenu';
 import HeatmapCalendar from './HeatmapCalendar';
 import MiniWidget from './MiniWidget';
 import LoadingScreen from './LoadingScreen';
@@ -117,7 +118,8 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   const today = new Date();
   const currentRealDayNum = today.getDate();
 
-  const [isLegalModalOpen, setIsLegalModalOpen] = useState(false);
+  // Full-screen info page: 'privacy' | 'terms' | 'help' | null
+  const [infoPage, setInfoPage] = useState(null);
   const [showMiniWidget, setShowMiniWidget] = useState(false);
   const [customAlert, setCustomAlert] = useState({ show: false, message: '', title: '', type: 'info' });
   const [customConfirm, setCustomConfirm] = useState({ show: false, message: '', title: '', resolve: null });
@@ -134,6 +136,8 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   const [selectedMonth, setSelectedMonth] = useState(today.getMonth());
   const [selectedYear, setSelectedYear] = useState(today.getFullYear());
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  // Read marker captured when the notification panel opens, so new items stay highlighted while it is open.
+  const [notifSeenBeforeOpenMs, setNotifSeenBeforeOpenMs] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [windowWidth, setWindowWidth] = useState(window.innerWidth);
   const [activeMobileDay, setActiveMobileDay] = useState(currentRealDayNum);
@@ -145,9 +149,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   const [editProfilePic, setEditProfilePic] = useState('');
   const [profileSaving, setProfileSaving] = useState(false);
 
-  const [showUserDirectory, setShowUserDirectory] = useState(false);
-  const [allUsersList, setAllUsersList] = useState([]);
-  const [viewingUser, setViewingUser] = useState(null);
 
   const [isMonthLocked, setIsMonthLocked] = useState(false);
   const [showCelebrationPopup, setShowCelebrationPopup] = useState(false);
@@ -215,7 +216,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   const getWeekNumberFromDay = (day) => Math.floor((day - 1) / 7) + 1;
 
   const safeUserId = user?.uid || 'temp_loading_id';
-  const activeUid = viewingUser ? (viewingUser.uid || viewingUser.user || safeUserId) : safeUserId;
+  const activeUid = safeUserId;
   const docRef = doc(db, "users", activeUid, "planner_data", `${selectedYear}-${selectedMonth}`);
   const userProfileRef = doc(db, "users", safeUserId);
 
@@ -238,14 +239,14 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   useEffect(() => {
     const now = new Date();
     const isCurrentMonth = selectedYear === now.getFullYear() && selectedMonth === now.getMonth();
-    if (Capacitor.isNativePlatform() && !viewingUser && !isLoading && isCurrentMonth) {
+    if (Capacitor.isNativePlatform() && !isLoading && isCurrentMonth) {
       syncHabitsToNativeWidget(user, goals, progress);
     }
-  }, [user, goals, progress, viewingUser, isLoading, selectedYear, selectedMonth]);
+  }, [user, goals, progress, isLoading, selectedYear, selectedMonth]);
 
   // Check for and apply any habit toggles performed directly on the Android home screen widget
   useEffect(() => {
-    if (Capacitor.isNativePlatform() && user && user.uid && !viewingUser) {
+    if (Capacitor.isNativePlatform() && user && user.uid) {
       checkAndSyncPendingWidgetToggles(user, db, (key, newState) => {
         setProgress(prev => ({ ...prev, [key]: newState }));
       });
@@ -268,7 +269,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         appStateListener.then(l => l.remove()).catch(() => {});
       };
     }
-  }, [user, viewingUser]);
+  }, [user]);
 
   useEffect(() => {
     if (Capacitor.isNativePlatform()) {
@@ -278,8 +279,10 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         } else if (customConfirm.show) {
           customConfirm.resolve(false);
           setCustomConfirm(prev => ({ ...prev, show: false, resolve: null }));
-        } else if (isLegalModalOpen) {
-          setIsLegalModalOpen(false);
+        } else if (infoPage) {
+          setInfoPage(null);
+        } else if (isMenuOpen) {
+          setIsMenuOpen(false);
         } else {
           App.minimizeApp();
         }
@@ -289,7 +292,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         backButtonListener.then(l => l.remove());
       };
     }
-  }, [customAlert, customConfirm, isLegalModalOpen]);
+  }, [customAlert, customConfirm, infoPage, isMenuOpen]);
 
   const verifyAndActivateGooglePlayPurchase = async (transaction) => {
     if (!transaction?.purchaseToken) {
@@ -423,12 +426,11 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
 
   useEffect(() => {
     const handleGlobalClick = (e) => {
-      if (isMenuOpen && !e.target.closest('.menu-dropdown-drawer') && !e.target.closest('.menu-hamburger-btn')) setIsMenuOpen(false);
       if (showNotifications && !e.target.closest('.notification-bell-wrapper') && !e.target.closest('.notifications-dropdown')) setShowNotifications(false);
     };
     document.addEventListener('click', handleGlobalClick);
     return () => document.removeEventListener('click', handleGlobalClick);
-  }, [isMenuOpen, showNotifications]);
+  }, [showNotifications]);
 
   useEffect(() => {
     if (!user) return;
@@ -628,10 +630,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         setIsMonthLocked(loadedLockState);
         setIsLoading(false);
       } else {
-        if (viewingUser) {
-          setGoals([]); setProgress(loadedProgress); setIsMonthLocked(loadedLockState); setReasonNotes(loadedNotes);
-          setIsLoading(false);
-        } else {
+        {
           try {
             let prevMonthPointer = selectedMonth - 1;
             let prevYearPointer = selectedYear;
@@ -698,7 +697,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       unsubscribeProfile(); 
       unsubscribeMatrix(); 
     };
-  }, [selectedMonth, selectedYear, activeUid, safeUserId, user, viewingUser]);
+  }, [selectedMonth, selectedYear, activeUid, safeUserId, user]);
 
   useEffect(() => {
     if (!user) return;
@@ -764,7 +763,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     fetchYearlyData();
   }, [user, activeUid, isGuest, progress]);
 
-  const handleNavigateHome = () => { setViewingUser(null); setShowUserDirectory(false); setCurrentActiveView('matrix'); setIsMenuOpen(false); };
+  const handleNavigateHome = () => { setCurrentActiveView('matrix'); setIsMenuOpen(false); };
   const handleGoToPreviousMonth = () => { if (selectedMonth === 0) { setSelectedMonth(11); setSelectedYear(prev => prev - 1); } else { setSelectedMonth(prev => prev - 1); } };
   const handleAdvanceToNextMonth = () => { if (selectedMonth === 11) { setSelectedMonth(0); setSelectedYear(prev => prev + 1); } else { setSelectedMonth(prev => prev + 1); } };
 
@@ -784,9 +783,31 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   const lastSeenMs = Date.parse(alertsLastSeenAt || '') || 0;
   const unreadAlertCount = systemAlertLogs.filter(a => getAlertTime(a) > lastSeenMs).length;
 
+  // Split "📢 Title: body" into parts for the notification panel.
+  const parseAlert = (alertLog) => {
+    const raw = String(alertLog?.text || '').trim();
+    const m = raw.match(/^(\p{Extended_Pictographic}️?)?\s*([^:\n]{1,80}):\s+([\s\S]+)$/u);
+    if (m) return { icon: m[1] || '📢', title: m[2].trim(), body: m[3].trim() };
+    const e = raw.match(/^(\p{Extended_Pictographic}️?)\s*([\s\S]*)$/u);
+    return e ? { icon: e[1], title: '', body: e[2] } : { icon: '📢', title: '', body: raw };
+  };
+  const formatAlertAge = (ms) => {
+    if (!ms) return '';
+    const diff = Date.now() - ms;
+    const min = Math.floor(diff / 60000);
+    if (min < 1) return 'Just now';
+    if (min < 60) return `${min}m ago`;
+    const hr = Math.floor(min / 60);
+    if (hr < 24) return `${hr}h ago`;
+    const day = Math.floor(hr / 24);
+    if (day < 7) return `${day}d ago`;
+    return new Date(ms).toLocaleDateString([], { day: 'numeric', month: 'short' });
+  };
+
   const handleToggleNotifications = () => {
     const opening = !showNotifications;
     setShowNotifications(opening);
+    if (opening) setNotifSeenBeforeOpenMs(lastSeenMs);
     if (opening && unreadAlertCount > 0) {
       const nowIso = new Date().toISOString();
       setAlertsLastSeenAt(nowIso);
@@ -885,24 +906,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     }
   };
 
-  const handleOpenUserDirectory = async () => {
-    setIsMenuOpen(false); setViewingUser(null); setShowUserDirectory(true); setIsLoading(true);
-    try {
-      const snap = await getDocs(collection(db, "users"));
-      const users = []; snap.forEach(d => users.push({ uid: d.id, ...d.data() })); setAllUsersList(users);
-    } catch (err) { console.error(err); }
-    setIsLoading(false);
-  };
-
-  const handleInspectUser = (u) => {
-    const targetUid = u.uid || u.user;
-    if (!targetUid) {
-      console.error("Inspect user failed: no uid/user property found", u);
-      return;
-    }
-    const mappedUserNode = { uid: targetUid, username: resolveProfileName(u), email: u.email, xp: u.xp || 0 };
-    setViewingUser(mappedUserNode); setCurrentActiveView('matrix'); setShowUserDirectory(false); setIsMenuOpen(false);
-  };
 
 
 
@@ -948,7 +951,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   };
 
   const toggleDay = async (goalId, day, event) => {
-    if (viewingUser || isMonthLocked) return;
+    if (isMonthLocked) return;
     if (isFutureDay(day)) return;
     const goalIndex = goals.findIndex(g => g.id === goalId);
     if (!isPremium && goalIndex >= 4) {
@@ -988,7 +991,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   };
 
   const handleCheckboxDoubleClick = (goalId, day) => {
-    if (viewingUser || isMonthLocked) return;
+    if (isMonthLocked) return;
     if (isFutureDay(day)) return;
     const goalIndex = goals.findIndex(g => g.id === goalId);
     if (!isPremium && goalIndex >= 4) {
@@ -1008,7 +1011,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   };
 
   const handleAddGoal = async (e) => {
-    e.preventDefault(); if (viewingUser || isMonthLocked) return;
+    e.preventDefault(); if (isMonthLocked) return;
 
     if (!isPremium && goals.length >= 4) {
       triggerPremiumBlockGate("The Free Plan allows up to 4 concurrent custom matrix habits. Upgrade to activate infinite growth.");
@@ -1023,7 +1026,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   };
 
   const handleApplySuggestedHabit = async (suggested) => {
-    if (viewingUser || isMonthLocked) return;
+    if (isMonthLocked) return;
 
     if (!isPremium && goals.length >= 4) {
       triggerPremiumBlockGate("The Free Plan allows up to 4 concurrent custom matrix habits. Upgrade to activate infinite growth.");
@@ -1043,12 +1046,12 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   };
 
   const handleDeleteGoal = async (idToDelete) => {
-    if (viewingUser || isMonthLocked) return;
+    if (isMonthLocked) return;
     const updatedGoals = goals.filter(g => idToDelete !== g.id); setGoals(updatedGoals); await saveToFirebase(updatedGoals, progress);
   };
 
   const handleSaveEdit = async (id) => {
-    if (viewingUser || isMonthLocked) return;
+    if (isMonthLocked) return;
     if (editingText.trim() !== '') {
       const updatedGoals = goals.map(g => g.id === id ? { 
         ...g, 
@@ -1067,21 +1070,21 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   };
 
   const handleUnlockMonth = async () => {
-    if (viewingUser) return;
+    
     setIsMonthLocked(false);
     await saveToFirebase(goals, progress, false);
   };
 
   const handleDrop = async (e, dropIndex) => {
-    e.preventDefault(); if (draggedGoalIndex === null || draggedGoalIndex === dropIndex || viewingUser || isMonthLocked) return;
+    e.preventDefault(); if (draggedGoalIndex === null || draggedGoalIndex === dropIndex || isMonthLocked) return;
     const reorderedGoals = [...goals]; const [draggedItem] = reorderedGoals.splice(draggedGoalIndex, 1); reorderedGoals.splice(dropIndex, 0, draggedItem);
     setGoals(reorderedGoals); setDraggedGoalIndex(null); await saveToFirebase(reorderedGoals, progress);
   };
-  const handleDragStart = (e, index) => { if (viewingUser || isMonthLocked) return; setDraggedGoalIndex(index); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", index); };
+  const handleDragStart = (e, index) => { if (isMonthLocked) return; setDraggedGoalIndex(index); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", index); };
   const handleDragOver = (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; };
 
   const propagateGoalsToFutureMonths = async (updatedGoals) => {
-    if (viewingUser) return;
+    
     try {
       const plannerDataColRef = collection(db, "users", safeUserId, "planner_data");
       const querySnapshot = await getDocs(plannerDataColRef);
@@ -1116,7 +1119,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   };
 
   const saveToFirebase = async (updatedGoals, updatedProgress, updatedLockState = isMonthLocked, currentNotes = reasonNotes) => {
-    if (viewingUser) return;
+    
     if (isGuest) {
       const storageKey = `guest_planner_data_${selectedYear}_${selectedMonth}`;
       localStorage.setItem(storageKey, JSON.stringify({
@@ -1529,7 +1532,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   };
 
   const handleLockMonthJourney = () => {
-    if (viewingUser) return;
+    
     setIsMonthLocked(true);
     const particlesArray = Array.from({ length: 120 }).map((_, i) => ({
       id: i, left: Math.random() * 100, delay: Math.random() * 3, size: Math.random() * 8 + 6,
@@ -1661,7 +1664,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   const todaysChecklistTasks = dailyTasks.filter(t => !t.isCompleted);
   const historicSevenDayCompletedTasks = dailyTasks.filter(t => t.isCompleted);
 
-  const activeXp = viewingUser ? (viewingUser.xp || 0) : xp;
+  const activeXp = xp;
   const progressInfo = getLevelProgressInfo(activeXp);
 
   const maxOverallStreak = Math.max(0, ...Object.values(goalStreaks));
@@ -2024,36 +2027,65 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
               <span className="notification-badge">{unreadAlertCount}</span>
             )}
 
-            {showNotifications && (
-              <div className="notifications-dropdown">
-                {systemAlertLogs.slice().reverse().map(alertLog => (
-                  <div className="notification-item system-history-log-item" key={alertLog.id}>
-                    <p style={{ color: '#475569', fontSize: '12px' }}>{alertLog.text}</p>
-                    <span style={{ fontSize: '10px', opacity: 0.5, float: 'right' }}>
-                      {alertLog.sentAt
-                        ? new Date(alertLog.sentAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-                        : alertLog.timestamp}
-                    </span>
+            {showNotifications && (() => {
+              const items = systemAlertLogs
+                .map(a => ({ ...a, ms: getAlertTime(a), ...parseAlert(a) }))
+                .sort((a, b) => b.ms - a.ms);
+              const startOfToday = new Date(); startOfToday.setHours(0, 0, 0, 0);
+              const groups = [
+                { label: 'Today', list: items.filter(a => a.ms >= startOfToday.getTime()) },
+                { label: 'Earlier', list: items.filter(a => a.ms < startOfToday.getTime()) },
+              ].filter(g => g.list.length > 0);
+              const newCount = items.filter(a => a.ms > notifSeenBeforeOpenMs).length;
+              return (
+                <div className="notifications-dropdown" role="dialog" aria-label="Notifications" onClick={(e) => e.stopPropagation()}>
+                  <div className="notif-header">
+                    <div className="notif-header-title">
+                      <span>Notifications</span>
+                      {newCount > 0 && <span className="notif-new-pill">{newCount} new</span>}
+                    </div>
+                    {items.length > 0 && (
+                      <button type="button" className="notif-clear-btn" onClick={handleClearSystemAlertLogs}>Clear all</button>
+                    )}
                   </div>
-                ))}
 
-                {systemAlertLogs.length === 0 && (
-                  <p className="empty-notification-text">No new notifications</p>
-                )}
-
-                {systemAlertLogs.length > 0 && (
-                  <button onClick={(e) => { e.stopPropagation(); handleClearSystemAlertLogs(); }} className="btn-clear-notifications-history">
-                    Clear History Alerts
-                  </button>
-                )}
-              </div>
-            )}
+                  {items.length === 0 ? (
+                    <div className="notif-empty">
+                      <div className="notif-empty-icon" aria-hidden="true">🔔</div>
+                      <div className="notif-empty-title">You're all caught up</div>
+                      <div className="notif-empty-sub">Announcements and updates will show up here.</div>
+                    </div>
+                  ) : (
+                    <div className="notif-list">
+                      {groups.map(g => (
+                        <div key={g.label}>
+                          <div className="notif-group-label">{g.label}</div>
+                          {g.list.map(a => {
+                            const isNew = a.ms > notifSeenBeforeOpenMs;
+                            return (
+                              <div className={`notif-card ${isNew ? 'unread' : ''}`} key={a.id}>
+                                <div className="notif-card-icon" aria-hidden="true">{a.icon}</div>
+                                <div className="notif-card-body">
+                                  {a.title && <div className="notif-card-title">{a.title}</div>}
+                                  <div className="notif-card-text">{a.body}</div>
+                                  <div className="notif-card-time" title={a.ms ? new Date(a.ms).toLocaleString() : ''}>{formatAlertAge(a.ms) || a.timestamp}</div>
+                                </div>
+                                {isNew && <span className="notif-unread-dot" aria-label="New" />}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
           <div className="top-bar-profile-trigger" onClick={() => setIsProfileModalOpen(true)}><img src={userDataProfile.profilePic} alt="User Avatar" className="profile-trigger-avatar" /></div>
         </div>
       </div>
 
-      {!showUserDirectory && (
         <div className="main-workspace-welcome-bar" style={{
           display: 'flex',
           flexDirection: windowWidth <= 768 ? 'column-reverse' : 'row',
@@ -2069,10 +2101,10 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         }}>
           <div style={{ textAlign: 'left' }}>
             <h2 className="user-welcome-title" style={{ margin: 0, fontSize: '20px', fontWeight: '800', color: isDarkMode ? '#f8fafc' : '#0f172a' }}>
-              {viewingUser ? `Viewing: ${viewingUser.username} 🔍` : `Welcome, ${userDataProfile.username} 👋`}
+              {`Welcome, ${userDataProfile.username} 👋`}
             </h2>
             <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: '#64748b' }}>
-              {viewingUser ? `Inspecting user activity and habits matrix` : `Manage your habits, goals and progress`}
+              {`Manage your habits, goals and progress`}
             </p>
           </div>
 
@@ -2117,121 +2149,50 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
             </div>
           </div>
         </div>
-      )}
 
-       {isMenuOpen && (
-        <div className="menu-dropdown-drawer">
-          <button onClick={handleNavigateHome} className="menu-nav-link-btn">📊 My Matrix</button>
-          <button onClick={() => { setCurrentActiveView('badges'); setIsMenuOpen(false); }} className="menu-nav-link-btn">🏆 My Badges</button>
-          {isPremium ? (
-            <button
-              onClick={() => {
-                setIsSubscriptionModalOpen(true);
-                setIsMenuOpen(false);
-              }}
-              className="menu-nav-link-btn"
-              style={{ color: '#f48c24', fontWeight: 'bold' }}
-            >
-              👑 Manage Subscription
-            </button>
-          ) : (
-            <button
-              onClick={() => {
-                triggerPremiumBlockGate("Unlock infinite routines and smart analytics.");
-                setIsMenuOpen(false);
-              }}
-              className="menu-nav-link-btn"
-              style={{ color: '#207585', fontWeight: 'bold' }}
-            >
-              ⭐ Go Premium
-            </button>
-          )}
-
-          <button
-            onClick={() => {
-              if (!isPremium) {
-                triggerPremiumBlockGate("Unlocks high-authority Daily Checklists and Rolling Archives.");
-              } else {
-                setCurrentActiveView('dailyTasks');
-                setIsMenuOpen(false);
-              }
-            }}
-            className="menu-nav-link-btn"
-            style={{ opacity: !isPremium ? 0.75 : 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}
-          >
-            <span>✅ Daily Tasks {!isPremium && '🔒'}</span>
-            {isPremium && todaysChecklistTasks.length > 0 && (
-              <span style={{
-                backgroundColor: '#ef4444',
-                color: '#ffffff',
-                fontSize: '11px',
-                fontWeight: 'bold',
-                padding: '2px 6px',
-                borderRadius: '4px',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                minWidth: '16px'
-              }}>
-                {todaysChecklistTasks.length}
-              </span>
-            )}
-          </button>
-
-          {userRole === 'admin' && (
-            <button onClick={() => { window.location.href = '/admin'; }} className="menu-nav-link-btn admin-link-btn" style={{ background: 'linear-gradient(135deg, #4f46e5, #9333ea)', color: '#fff', fontWeight: 'bold' }}>
-              ⚡ Admin Dashboard
-            </button>
-          )}
-
-          {userRole === 'admin' && (
-            <button onClick={handleOpenUserDirectory} className="menu-nav-link-btn admin-link-btn">👥 Other Users</button>
-          )}
-
-          <button
-            onClick={() => {
-              if (!isPremium) {
-                triggerPremiumBlockGate("Dark Theme is a Premium Feature. Upgrade to customize your planner appearance and unlock dark mode!");
-              } else {
-                toggleTheme();
-              }
-            }}
-            className="menu-nav-link-btn theme-toggle-btn"
-          >
-            {isDarkMode ? '☀️ Light Mode' : '🌙 Dark Mode'} {!isPremium && '🔒'}
-          </button>
-
-          {/* Policies and support (moved here from the page footer) */}
-          <button
-            onClick={() => { setIsLegalModalOpen(true); setIsMenuOpen(false); }}
-            className="menu-nav-link-btn"
-          >
-            📄 Privacy, Terms & Refunds
-          </button>
-          <a
-            href="mailto:karthisethunathan@gmail.com?subject=Monthly%20Planner%20support"
-            className="menu-nav-link-btn"
-            style={{ display: 'block', textDecoration: 'none', boxSizing: 'border-box' }}
-            onClick={() => setIsMenuOpen(false)}
-          >
-            ✉️ Contact Support
-          </a>
-
-          <button
-            onClick={() => {
-              document.body.classList.remove('dark-theme');
-              if (isGuest) {
-                onExitGuest();
-              } else {
-                signOut(auth).catch(err => console.error(err));
-              }
-            }}
-            className="menu-signout-trigger-btn"
-          >
-            {isGuest ? '🔑 Sign In / Register' : '🚪 Log Out'}
-          </button>
-        </div>
-      )}
+      <SidebarMenu
+        isOpen={isMenuOpen}
+        onClose={() => setIsMenuOpen(false)}
+        isDarkMode={isDarkMode}
+        profile={{ name: userDataProfile.username, email: isGuest ? '' : (user?.email || ''), avatar: userDataProfile.profilePic }}
+        isGuest={isGuest}
+        isPremium={isPremium}
+        level={calculateLevel(xp)}
+        xp={xp}
+        activeView={currentActiveView}
+        onNavigate={(view) => { setCurrentActiveView(view); setIsMenuOpen(false); }}
+        dailyTaskCount={isPremium ? todaysChecklistTasks.length : 0}
+        onDailyTasks={() => {
+          setIsMenuOpen(false);
+          if (!isPremium) {
+            triggerPremiumBlockGate("Unlocks high-authority Daily Checklists and Rolling Archives.");
+          } else {
+            setCurrentActiveView('dailyTasks');
+          }
+        }}
+        onManageSubscription={() => { setIsMenuOpen(false); setIsSubscriptionModalOpen(true); }}
+        onGoPremium={() => { setIsMenuOpen(false); triggerPremiumBlockGate("Unlock infinite routines and smart analytics."); }}
+        onToggleTheme={() => {
+          if (!isPremium) {
+            setIsMenuOpen(false);
+            triggerPremiumBlockGate("Dark Theme is a Premium Feature. Upgrade to customize your planner appearance and unlock dark mode!");
+          } else {
+            toggleTheme();
+          }
+        }}
+        isAdmin={userRole === 'admin'}
+        onOpenAdmin={() => { window.location.href = '/admin'; }}
+        onOpenInfo={(page) => { setIsMenuOpen(false); setInfoPage(page); }}
+        onLogout={() => {
+          setIsMenuOpen(false);
+          document.body.classList.remove('dark-theme');
+          if (isGuest) {
+            onExitGuest();
+          } else {
+            signOut(auth).catch(err => console.error(err));
+          }
+        }}
+      />
 
       {doubleClickModal.show && (
         <div className="profile-modal-overlay" style={{ zIndex: 9999 }}>
@@ -2809,57 +2770,13 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         </div>
       )}
 
-      {viewingUser && (
-        <div className="admin-inspection-alert-banner">
-          <div className="inspection-alert-text">
-            <span>⚠️ Viewing Progress For: <strong>{viewingUser.username || viewingUser.name || "Anonymous"}</strong>
-              {viewingUser.isPremium && <span className="premium-inline-badge-text">👑 PREMIUM</span>}
-            </span>
-          </div>
-          <button onClick={handleNavigateHome} className="btn-admin-return-directory">← Return to My Workspace</button>
-        </div>
-      )}
-
-      {showUserDirectory ? (
-        <div className="planner-main-card admin-directory-card">
-          <div className="directory-card-header"><h2 className="directory-main-title">Registered Users Directory</h2><button onClick={() => setShowUserDirectory(false)} className="btn-close-directory">✕ Close Directory</button></div>
-          <p className="directory-subtitle">Select any individual profile node to view their monthly calendar tracker statistics details.</p>
-          <div className="admin-directory-table-wrapper">
-            <table className="admin-users-data-table">
-              <thead><tr><th>Avatar</th><th>Username</th><th>Email Account</th><th>Level / XP</th><th>System Access Authority</th><th>Inspection Actions</th></tr></thead>
-              <tbody>
-                {allUsersList.map((u) => (
-                  <tr className={u.uid === user?.uid ? "highlight-current-admin-row" : ""} key={u.uid}>
-                    <td><img src={u.profilePic || 'https://api.dicebear.com/7.x/bottts/svg?seed=default'} alt="User Avatar" className="directory-avatar-thumbnail" /></td>
-                    <td>
-                      <strong>{resolveProfileName(u)}</strong>
-                      {u.isPremium && <span className="premium-inline-badge-text">👑 PREMIUM</span>}
-                      {u.uid === user?.uid && " (You)"}
-                    </td>
-                    <td>{u.email}</td>
-                    <td>
-                      <span style={{ fontWeight: 'bold', color: '#207585' }}>
-                        Lvl {calculateLevel(u.xp)}
-                      </span>
-                      <span style={{ fontSize: '11px', color: '#64748b', display: 'block' }}>
-                        ({u.xp || 0} XP)
-                      </span>
-                    </td>
-                    <td><span className={`role-badge ${u.role === 'admin' ? 'role-admin' : 'role-user'}`}>{u.role || 'user'}</span></td>
-                    <td><button onClick={() => handleInspectUser(u)} className="btn-inspect-user-metrics">🔍 Inspect Activity</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      ) : currentActiveView === 'badges' ? (
+      {currentActiveView === 'badges' ? (
         <div className="badges-view-layout-container" style={{ maxWidth: '650px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
           <div className="planner-main-card daily-tasks-container-panel" style={{ margin: 0 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', borderBottom: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`, paddingBottom: '12px' }}>
               <div>
                 <h2 style={{ fontSize: '22px', fontWeight: '800', color: isDarkMode ? '#f8fafc' : '#0f172a', margin: 0 }}>
-                  🏆 {viewingUser ? `${viewingUser.username || viewingUser.name}'s Badges` : 'My Achievement Badges'}
+                  🏆 My Achievement Badges
                 </h2>
                 <p style={{ fontSize: '13px', color: '#64748b', margin: '4px 0 0 0' }}>Dynamic consistency indicators and growth achievements</p>
               </div>
@@ -3059,7 +2976,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                   ▶
                 </button>
               </div>
-              {!viewingUser && !isMonthLocked && (
+              {!isMonthLocked && (
                 <div className="header-add-goal-container">
                   <button onClick={() => setIsGoalModalOpen(true)} className="primary-add-button single-modal-trigger-btn">
                     ➕ Add Habit
@@ -3069,7 +2986,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
             </div>
 
             <div className="matrix-topic-container">
-              <h2 className="matrix-topic-title">{viewingUser ? `${viewingUser.username || viewingUser.name}'s Matrix:` : "Tracking Matrix:"} {months[selectedMonth]} {selectedYear}</h2>
+              <h2 className="matrix-topic-title">Tracking Matrix: {months[selectedMonth]} {selectedYear}</h2>
 
               {windowWidth <= 768 && (
                 <div className="mobile-layout-control-banner">
@@ -3111,7 +3028,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                       return (
                         <tr
                           key={goal.id}
-                          draggable={!viewingUser && !isMonthLocked && !isLimitLocked && editingId !== goal.id}
+                          draggable={!isMonthLocked && !isLimitLocked && editingId !== goal.id}
                           onDragStart={(e) => handleDragStart(e, index)}
                           onDragOver={(e) => handleDragOver(e, index)}
                           onDrop={(e) => handleDrop(e, index)}
@@ -3119,7 +3036,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                           style={draggedGoalIndex === index ? { opacity: 0.5, backgroundColor: isDarkMode ? '#1e293b' : '#f1f5f9' } : { transition: 'background-color 0.2s' }}
                         >
                           <td className="sticky-goal-cell">
-                            {editingId === goal.id && !viewingUser && !isMonthLocked ? (
+                            {editingId === goal.id && !isMonthLocked ? (
                               <div className="inline-edit-container" style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '100%' }}>
                                 <input type="text" value={editingText} onChange={(e) => setEditingText(e.target.value)} className="inline-input" placeholder="Habit Name" style={{ width: '100%', boxSizing: 'border-box' }} />
                                 <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
@@ -3158,7 +3075,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                               </div>
                             ) : (
                               <div className="goal-view-row" style={{ display: 'flex', alignItems: 'center' }}>
-                                {!viewingUser && !isMonthLocked && !isLimitLocked && (
+                                {!isMonthLocked && !isLimitLocked && (
                                   <span style={{ cursor: 'grab', marginRight: '8px', opacity: 0.4, fontSize: '14px' }}>⋮⋮</span>
                                 )}
                                 <div style={{ flex: 1, minWidth: 0 }}>
@@ -3172,7 +3089,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                                       <span className="goal-badge-info">{goal.frequencyType === 'daily' ? 'Every day' : goal.frequencyType === 'alternate' ? 'Alternate Days' : `${goal.frequencyValue}x / ${goal.frequencyType}`}</span>
                                     )}
                                   </div>
-                                  {!viewingUser && !isMonthLocked && !isLimitLocked && (
+                                  {!isMonthLocked && !isLimitLocked && (
                                     <div className="row-action-buttons">
                                       <button onClick={() => { setEditingId(goal.id); setEditingText(goal.name); setEditingFreqType(goal.frequencyType || 'daily'); setEditingFreqValue(goal.frequencyValue || 1); }} className="btn-edit">Edit</button>
                                       <button onClick={() => handleDeleteGoal(goal.id)} className="btn-delete">Del</button>
@@ -3209,13 +3126,13 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                                   onClick={(e) => toggleDay(goal.id, day, e)}
                                   onChange={() => { }}
                                   className={`habit-checkbox ${customReason ? 'hide-tick-input-override' : ''}`}
-                                  disabled={!!viewingUser || isMonthLocked || isEffectivelyLocked || isLimitLocked || isFuture}
+                                  disabled={isMonthLocked || isEffectivelyLocked || isLimitLocked || isFuture}
                                 />
                                 {(isEffectivelyLocked || isLimitLocked || isFuture) && (
                                   <div 
                                     onDoubleClick={() => { 
                                       if (isFuture) return;
-                                      if (!viewingUser && !isMonthLocked && !isLimitLocked) setUnlockedBoxes(prev => ({ ...prev, [`${goal.id}-${day}`]: true })); 
+                                      if (!isMonthLocked && !isLimitLocked) setUnlockedBoxes(prev => ({ ...prev, [`${goal.id}-${day}`]: true })); 
                                     }} 
                                     style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 10, display: 'flex', justifyContent: 'center', alignItems: 'center', backgroundColor: isLimitLocked ? 'rgba(0,0,0,0.05)' : 'transparent', cursor: 'not-allowed' }}
                                   >
@@ -3272,7 +3189,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                     return (
                       <div className={`mobile-list-card-row ${isChecked ? 'mobile-row-completed' : ''} ${customReason ? 'mobile-row-has-reason' : ''} ${isLimitLocked ? 'mobile-row-limit-locked' : ''}`} key={`mobile-list-item-${goal.id}`}>
                         <div className="mobile-list-left-details">
-                          {editingId === goal.id && !viewingUser && !isMonthLocked ? (
+                          {editingId === goal.id && !isMonthLocked ? (
                             <div className="inline-edit-container" style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '100%' }}>
                               <input 
                                 type="text" 
@@ -3371,7 +3288,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                                 ) : (
                                   <span className="mobile-badge-freq">{goal.frequencyType === 'daily' ? 'Every day' : goal.frequencyType === 'alternate' ? 'Alternate Days' : `${goal.frequencyValue}x / ${goal.frequencyType}`}</span>
                                 )}
-                                {!viewingUser && !isMonthLocked && !isLimitLocked && (
+                                {!isMonthLocked && !isLimitLocked && (
                                   <div style={{ display: 'inline-flex', gap: '6px', marginLeft: '8px' }}>
                                     <button 
                                       type="button"
@@ -3429,14 +3346,14 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                             onClick={(e) => toggleDay(goal.id, activeMobileDay, e)}
                             onChange={() => { }}
                             className="mobile-native-checkbox-toggle"
-                            disabled={!!viewingUser || isMonthLocked || isEffectivelyLocked || isLimitLocked || isMobileDayFuture}
+                            disabled={isMonthLocked || isEffectivelyLocked || isLimitLocked || isMobileDayFuture}
                             style={{ width: '28px', height: '28px', cursor: (isLimitLocked || isMobileDayFuture) ? 'not-allowed' : 'pointer', accentColor: '#207585', opacity: isMobileDayFuture ? 0.35 : 1 }}
                           />
                           {(isEffectivelyLocked || isLimitLocked || isMobileDayFuture) && (
                             <div 
                               onDoubleClick={() => { 
                                 if (isMobileDayFuture) return;
-                                if (!viewingUser && !isMonthLocked && !isLimitLocked) setUnlockedBoxes(prev => ({ ...prev, [`${goal.id}-${activeMobileDay}`]: true })); 
+                                if (!isMonthLocked && !isLimitLocked) setUnlockedBoxes(prev => ({ ...prev, [`${goal.id}-${activeMobileDay}`]: true })); 
                               }} 
                               className="mobile-lock-layer-overlay"
                               style={isLimitLocked || isMobileDayFuture ? { backgroundColor: 'rgba(0,0,0,0.05)', display: 'flex', justifyContent: 'center', alignItems: 'center', cursor: 'not-allowed' } : {}}
@@ -3454,8 +3371,8 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
 
             <div className="matrix-footer-actions-layout">
               <button onClick={handleGoToPreviousMonth} className="btn-advance-calendar-month">⬅️ Previous Month</button>
-              <button onClick={handleLockMonthJourney} className="btn-finalize-month-journey" disabled={isMonthLocked || !!viewingUser}>{isMonthLocked ? '🔒 Month Verified' : '🏁 Finish This Month'}</button>
-              {isMonthLocked && !viewingUser && (<button onClick={handleUnlockMonth} className="btn-advance-calendar-month btn-matrix-unlock">🔓 Unlock Month</button>)}
+              <button onClick={handleLockMonthJourney} className="btn-finalize-month-journey" disabled={isMonthLocked}>{isMonthLocked ? '🔒 Month Verified' : '🏁 Finish This Month'}</button>
+              {isMonthLocked && (<button onClick={handleUnlockMonth} className="btn-advance-calendar-month btn-matrix-unlock">🔓 Unlock Month</button>)}
               <button onClick={handleAdvanceToNextMonth} className="btn-advance-calendar-month">Next Month ➡️</button>
             </div>
           </div>
@@ -3738,14 +3655,14 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
           isDarkMode={isDarkMode}
           isPremium={isPremium}
           isMonthLocked={isMonthLocked}
-          viewingUser={viewingUser}
           onClose={() => setShowMiniWidget(false)}
         />
       )}
 
-      <PrivacyPolicy
-        isOpen={isLegalModalOpen}
-        onClose={() => setIsLegalModalOpen(false)}
+      <InfoPage
+        page={infoPage}
+        onClose={() => setInfoPage(null)}
+        onNavigate={setInfoPage}
         isDarkMode={isDarkMode}
       />
 

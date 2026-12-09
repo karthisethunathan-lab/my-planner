@@ -17,7 +17,6 @@ const MiniWidget = ({
   isDarkMode,
   isPremium,
   isMonthLocked,
-  viewingUser,
   onClose,
 }) => {
   const [isMinimized, setIsMinimized] = useState(false);
@@ -98,7 +97,7 @@ const MiniWidget = ({
   const completionPct = visibleGoals.length === 0 ? 0
     : Math.round((checkedCount / visibleGoals.length) * 100);
 
-  const canToggle = !viewingUser && !isMonthLocked && isViewingCurrentMonth;
+  const canToggle = !isMonthLocked && isViewingCurrentMonth;
 
   const dateLabel = today.toLocaleDateString('en-US', {
     weekday: 'short', month: 'short', day: 'numeric',
