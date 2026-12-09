@@ -9,6 +9,7 @@ import AuthScreen from './AuthScreen';
 import MonthlyPlanner from './MonthlyPlanner';
 import StandaloneWidget from './StandaloneWidget';
 import AdminDashboard from './admin/AdminDashboard';
+import LoadingScreen from './LoadingScreen';
 
 function App() {
   const isWidgetMode = new URLSearchParams(window.location.search).get('widget') === 'true';
@@ -133,11 +134,7 @@ function App() {
   }
 
   if (routingLoading) {
-    return (
-      <div className={`loading-fallback-screen ${isDarkMode ? 'dark-theme' : ''}`}>
-        Initializing secure environment...
-      </div>
-    );
+    return <LoadingScreen message="Starting up…" />;
   }
 
   // ── Admin Dashboard Route (/admin) ──

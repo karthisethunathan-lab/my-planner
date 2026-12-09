@@ -9,14 +9,19 @@ import {
 } from 'firebase/auth';
 import { Capacitor } from '@capacitor/core';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
-import { doc, setDoc, getDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, setDoc, getDoc } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { reportCrash } from './services/crashTelemetry';
 import './AuthScreen.css';
 
+// Auto-open the Google account picker only once per app launch (not after sign-out,
+// and not twice under React StrictMode, which runs effects twice in development).
+let googleAutoPromptDone = false;
+
 const AuthScreen = ({ onContinueAsGuest, initialIsSignUp }) => {
   const [isSignUp, setIsSignUp] = useState(false);
   const [isForgotPassword, setIsForgotPassword] = useState(false);
+  const [showEmailForm, setShowEmailForm] = useState(false);
 
   useEffect(() => {
     if (initialIsSignUp !== undefined) {
@@ -53,8 +58,7 @@ const AuthScreen = ({ onContinueAsGuest, initialIsSignUp }) => {
           profilePic: "https://api.dicebear.com/7.x/bottts/svg?seed=" + username.trim(),
           createdAt: new Date().toISOString(),
           firstSignUpDate: user.metadata?.creationTime ? new Date(user.metadata.creationTime).toISOString() : new Date().toISOString(),
-          signUpMethod: "Email/Password",
-          trialActivationDate: serverTimestamp()
+          signUpMethod: "Email/Password"
         });
       } else {
         await signInWithEmailAndPassword(auth, email, password);
@@ -79,7 +83,8 @@ const AuthScreen = ({ onContinueAsGuest, initialIsSignUp }) => {
   };
 
   // --- PASSWORDLESS GOOGLE SIGN-IN HANDLER ---
-  const handleGoogleSignIn = async () => {
+  // silent: started automatically, so stay quiet if the user dismisses it or has no Google account
+  const handleGoogleSignIn = async ({ silent = false } = {}) => {
     setErrorMessage('');
     setAuthLoading(true);
 
@@ -94,9 +99,11 @@ const AuthScreen = ({ onContinueAsGuest, initialIsSignUp }) => {
         } catch (credErr) {
           const errMsg = (credErr?.message || '').toLowerCase();
           if (
-            errMsg.includes('credential manager') ||
-            errMsg.includes('unsupported') ||
-            errMsg.includes('no credentials available')
+            !silent && (
+              errMsg.includes('credential manager') ||
+              errMsg.includes('unsupported') ||
+              errMsg.includes('no credentials available')
+            )
           ) {
             console.warn('Credential Manager unsupported/unavailable, falling back to legacy Google Sign-In:', credErr.message);
             result = await FirebaseAuthentication.signInWithGoogle({ useCredentialManager: false });
@@ -132,8 +139,7 @@ const AuthScreen = ({ onContinueAsGuest, initialIsSignUp }) => {
           profilePic: user.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${user.uid}`,
           createdAt: new Date().toISOString(),
           firstSignUpDate: user.metadata?.creationTime ? new Date(user.metadata.creationTime).toISOString() : new Date().toISOString(),
-          signUpMethod: "Google OAuth",
-          trialActivationDate: serverTimestamp()
+          signUpMethod: "Google OAuth"
         });
       }
     } catch (error) {
@@ -141,7 +147,8 @@ const AuthScreen = ({ onContinueAsGuest, initialIsSignUp }) => {
       const msg = error?.message || '';
       const isUserCancellation =
         error.code === 'auth/popup-closed-by-user' ||
-        msg.toLowerCase().includes('cancel');
+        msg.toLowerCase().includes('cancel') ||
+        (silent && msg.toLowerCase().includes('no credentials'));
 
       if (!isUserCancellation) {
         reportCrash({
@@ -161,6 +168,15 @@ const AuthScreen = ({ onContinueAsGuest, initialIsSignUp }) => {
       setAuthLoading(false);
     }
   };
+
+  // On Android, show the Google account picker as soon as the login screen opens.
+  // Browsers block pop-ups that aren't started by a tap, so the web keeps the button only.
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform() || googleAutoPromptDone) return undefined;
+    googleAutoPromptDone = true;
+    const timer = setTimeout(() => handleGoogleSignIn({ silent: true }), 400);
+    return () => clearTimeout(timer);
+  }, []);
 
   // --- PASSWORD RESET HANDLER ---
   const handlePasswordReset = async (e) => {
@@ -225,91 +241,107 @@ const AuthScreen = ({ onContinueAsGuest, initialIsSignUp }) => {
     <div className="auth-fullscreen-container">
       <div className="auth-central-card">
         <div className="auth-header-wrapper">
+          <div className="auth-logo-tile">
+            <img src="/logo.png" alt="" width="64" height="64" />
+          </div>
           <h1 className="auth-main-title">Monthly Planner</h1>
-          <p className="auth-subtitle">{isSignUp ? 'Create your metrics account' : 'Sign in to track your progress'}</p>
+          <p className="auth-subtitle">
+            {isSignUp ? 'Create your account to sync across devices' : 'Build better habits, one day at a time'}
+          </p>
         </div>
 
         {errorMessage && <div className="auth-error-banner">⚠️ {errorMessage}</div>}
 
-        <form onSubmit={handleSubmit} className="auth-form-element">
-          {isSignUp && (
-            <>
-              <div className="auth-input-group">
-                <label htmlFor="auth-username">User Name</label>
-                <input id="auth-username" type="text" placeholder="JohnDoe" value={username} onChange={(e) => setUsername(e.target.value)} required />
-              </div>
-
-              <div className="auth-input-group">
-                <label htmlFor="auth-dob">Date of Birth</label>
-                <input id="auth-dob" type="date" value={dob} onChange={(e) => setDob(e.target.value)} required />
-              </div>
-            </>
-          )}
-
-          <div className="auth-input-group">
-            <label htmlFor="auth-email">Email Address</label>
-            <input id="auth-email" type="email" placeholder="name@example.com" value={email} onChange={(e) => setEmail(e.target.value)} required />
-          </div>
-
-          <div className="auth-input-group">
-            <div className="password-label-wrapper">
-              <label htmlFor="auth-password">Password</label>
-              {!isSignUp && (
-                <button type="button" className="forgot-password-link" onClick={() => { setIsForgotPassword(true); setErrorMessage(''); }}>
-                  Forgot?
-                </button>
-              )}
-            </div>
-            <div className="password-input-wrapper">
-              <input
-                id="auth-password"
-                type={showPassword ? "text" : "password"}
-                placeholder="••••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
-              <button
-                type="button"
-                className="password-toggle-visibility-btn"
-                onClick={() => setShowPassword(!showPassword)}
-              >
-                {showPassword ? "Hide" : "Show"}
-              </button>
-            </div>
-          </div>
-
-          <button type="submit" className="auth-submit-action-btn" disabled={authLoading}>
-            {authLoading ? 'Syncing...' : isSignUp ? 'Sign Up' : 'Sign In'}
-          </button>
-        </form>
+        <button type="button" onClick={() => handleGoogleSignIn()} className="google-auth-btn google-auth-btn-primary" disabled={authLoading}>
+          <span className="google-icon-badge">
+            <svg className="google-icon" viewBox="0 0 24 24">
+              <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+              <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+              <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
+              <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
+            </svg>
+          </span>
+          {authLoading && !showEmailForm ? 'Signing in…' : 'Continue with Google'}
+        </button>
+        <p className="auth-google-hint">Fast and secure. No password needed.</p>
 
         <div className="auth-separator">
           <span>OR</span>
         </div>
 
-        <button type="button" onClick={handleGoogleSignIn} className="google-auth-btn" disabled={authLoading}>
-          <svg className="google-icon" viewBox="0 0 24 24">
-            <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-            <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-            <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
-            <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
-          </svg>
-          Continue with Google
-        </button>
+        {!showEmailForm ? (
+          <button type="button" onClick={() => { setShowEmailForm(true); setErrorMessage(''); }} className="email-reveal-btn" disabled={authLoading}>
+            ✉️ Continue with Email
+          </button>
+        ) : (
+          <>
+            <form onSubmit={handleSubmit} className="auth-form-element">
+              {isSignUp && (
+                <>
+                  <div className="auth-input-group">
+                    <label htmlFor="auth-username">User Name</label>
+                    <input id="auth-username" type="text" placeholder="JohnDoe" value={username} onChange={(e) => setUsername(e.target.value)} required />
+                  </div>
 
-        <button type="button" onClick={onContinueAsGuest} className="guest-auth-btn" disabled={authLoading}>
-          👤 Continue as Guest
-        </button>
+                  <div className="auth-input-group">
+                    <label htmlFor="auth-dob">Date of Birth</label>
+                    <input id="auth-dob" type="date" value={dob} onChange={(e) => setDob(e.target.value)} required />
+                  </div>
+                </>
+              )}
 
-        <div className="auth-toggle-footer">
-          <p>
-            {isSignUp ? 'Already have an account?' : "Don't have an account?"}{' '}
-            <button type="button" onClick={() => { setIsSignUp(!isSignUp); setErrorMessage(''); }} className="auth-toggle-link-btn">
-              {isSignUp ? 'Log In here' : 'Register here'}
-            </button>
-          </p>
-        </div>
+              <div className="auth-input-group">
+                <label htmlFor="auth-email">Email Address</label>
+                <input id="auth-email" type="email" placeholder="name@example.com" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus required />
+              </div>
+
+              <div className="auth-input-group">
+                <div className="password-label-wrapper">
+                  <label htmlFor="auth-password">Password</label>
+                  {!isSignUp && (
+                    <button type="button" className="forgot-password-link" onClick={() => { setIsForgotPassword(true); setErrorMessage(''); }}>
+                      Forgot?
+                    </button>
+                  )}
+                </div>
+                <div className="password-input-wrapper">
+                  <input
+                    id="auth-password"
+                    type={showPassword ? "text" : "password"}
+                    placeholder="••••••••"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="password-toggle-visibility-btn"
+                    onClick={() => setShowPassword(!showPassword)}
+                  >
+                    {showPassword ? "Hide" : "Show"}
+                  </button>
+                </div>
+              </div>
+
+              <button type="submit" className="auth-submit-action-btn" disabled={authLoading}>
+                {authLoading ? 'Syncing...' : isSignUp ? 'Sign Up' : 'Sign In'}
+              </button>
+            </form>
+
+            <div className="auth-toggle-footer">
+              <p>
+                {isSignUp ? 'Already have an account?' : "Don't have an account?"}{' '}
+                <button type="button" onClick={() => { setIsSignUp(!isSignUp); setErrorMessage(''); }} className="auth-toggle-link-btn">
+                  {isSignUp ? 'Log In here' : 'Register here'}
+                </button>
+              </p>
+            </div>
+          </>
+        )}
+
+        <button type="button" onClick={onContinueAsGuest} className="guest-link-btn" disabled={authLoading}>
+          Just looking? <strong>Continue as Guest</strong>
+        </button>
 
         <div style={{ marginTop: '16px', paddingTop: '12px', borderTop: '1px solid rgba(255,255,255,0.08)', textAlign: 'center', fontSize: '11.5px', color: '#64748b' }}>
           <span>Part of the </span>

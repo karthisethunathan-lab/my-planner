@@ -12,6 +12,7 @@ import './MonthlyPlanner.css';
 import PrivacyPolicy from './legal/PrivacyPolicy';
 import HeatmapCalendar from './HeatmapCalendar';
 import MiniWidget from './MiniWidget';
+import LoadingScreen from './LoadingScreen';
 import { syncHabitsToNativeWidget, checkAndSyncPendingWidgetToggles } from './widgetBridge';
 import { Capacitor } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
@@ -1668,7 +1669,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     }
   ];
 
-  if (!user || isLoading) return <div className="loading-fallback-screen">Authenticating workspace and syncing data...</div>;
+  if (!user || isLoading) return <LoadingScreen message="Syncing your habits…" />;
 
   return (
     <div className={`planner-dashboard-wrapper ${isDarkMode ? 'dark-theme' : ''}`}>

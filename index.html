@@ -57,11 +57,28 @@
   </script>
 
   <title>Monthly Planner - Secure Habit Tracker & Routines Matrix</title>
-  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <!-- Razorpay is only needed when the user taps Pay; load it without blocking first paint -->
+  <script src="https://checkout.razorpay.com/v1/checkout.js" defer></script>
+  <!-- Instant splash shown until React mounts (mirrors src/LoadingScreen.css) -->
+  <style>
+    #boot-splash{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#f1f5f9;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+    #boot-splash .tile{width:112px;height:112px;border-radius:28px;background:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 12px 32px rgba(32,117,133,.18);animation:bs-breathe 1.8s ease-in-out infinite}
+    #boot-splash img{width:88px;height:88px;object-fit:contain}
+    #boot-splash h1{margin:6px 0 0;font-size:22px;font-weight:800;letter-spacing:-.3px;color:#0f172a}
+    #boot-splash .bar{position:relative;width:140px;height:4px;border-radius:999px;background:#dbe4ea;overflow:hidden}
+    #boot-splash .bar span{position:absolute;top:0;bottom:0;width:40%;border-radius:999px;background:linear-gradient(90deg,#207585,#f48c24);animation:bs-slide 1.2s ease-in-out infinite}
+    body.dark-theme #boot-splash{background:#0b1329}
+    body.dark-theme #boot-splash h1{color:#f1f5f9}
+    body.dark-theme #boot-splash .bar{background:#1e293b}
+    @keyframes bs-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}
+    @keyframes bs-slide{0%{left:-40%}100%{left:100%}}
+    @media (prefers-reduced-motion:reduce){#boot-splash .tile,#boot-splash .bar span{animation:none}}
+  </style>
 </head>
 
 <body>
-  <div id="root"></div>
+  <script>try{if(localStorage.getItem("planner-theme")==="dark")document.body.classList.add("dark-theme")}catch(e){}</script>
+  <div id="root"><div id="boot-splash" role="status"><div class="tile"><img src="/logo.png" alt="" width="88" height="88"></div><h1>Monthly Planner</h1><div class="bar"><span></span></div></div></div>
   <script type="module" src="/src/main.jsx"></script>
 </body>
 
