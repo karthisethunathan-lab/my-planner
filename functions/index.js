@@ -563,6 +563,8 @@ exports.adminApi = onRequest({
                     email: adminUser.email
                 },
                 analytics,
+                attention: analytics.attention,
+                subscriptions: analytics.subscriptions,
                 playStats,
                 tracksInfo,
                 builds

@@ -289,7 +289,8 @@ async function getPlayTracks() {
       const release = (t.releases && t.releases[0]) || {};
       return {
         track: t.track,
-        versionName: release.name || "N/A",
+        // Release names look like "9 (1.0.8)"; show just the version when present.
+        versionName: (release.name && (release.name.match(/\(([^)]+)\)/) || [])[1]) || release.name || null,
         versionCode: release.versionCodes?.[0] || null,
         status: release.status || "inactive"
       };
