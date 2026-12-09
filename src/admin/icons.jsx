@@ -1,5 +1,4 @@
 // src/admin/icons.jsx
-import React from 'react';
 
 const defaultProps = {
   width: 18,

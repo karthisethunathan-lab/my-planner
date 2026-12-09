@@ -8,7 +8,6 @@ const admin = require("firebase-admin");
 async function getDashboardAnalytics(daysRange = 30) {
   const db = admin.firestore();
   const now = new Date();
-  const pastCutoff = new Date(now.getTime() - daysRange * 24 * 60 * 60 * 1000);
 
   // Fetch all users to compute real-time metrics
   const snapshot = await db.collection("users").get();

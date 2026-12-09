@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { adminApi } from '../adminApi';
 import { ADMIN_CONFIG } from '../adminConfig';
 import {
@@ -6,11 +6,9 @@ import {
   IconRefresh,
   IconCrown,
   IconUsers,
-  IconSmartphone,
   IconCalendar,
   IconCheck,
   IconAlert,
-  IconZap,
 } from '../icons';
 
 export default function NotificationsView() {

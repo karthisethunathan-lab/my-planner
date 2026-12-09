@@ -1,5 +1,4 @@
 // src/legal/PrivacyPolicy.jsx
-import React from 'react';
 
 const PrivacyPolicy = ({ isOpen, onClose, isDarkMode }) => {
   if (!isOpen) return null;

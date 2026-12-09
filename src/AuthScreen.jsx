@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -9,12 +9,12 @@ import {
 } from 'firebase/auth';
 import { Capacitor } from '@capacitor/core';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
-import { doc, setDoc, getDoc } from 'firebase/firestore';
+import { doc, setDoc, getDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { reportCrash } from './services/crashTelemetry';
 import './AuthScreen.css';
 
-const AuthScreen = ({ onContinueAsGuest, isDarkMode, toggleTheme, initialIsSignUp }) => {
+const AuthScreen = ({ onContinueAsGuest, initialIsSignUp }) => {
   const [isSignUp, setIsSignUp] = useState(false);
   const [isForgotPassword, setIsForgotPassword] = useState(false);
 
@@ -54,7 +54,7 @@ const AuthScreen = ({ onContinueAsGuest, isDarkMode, toggleTheme, initialIsSignU
           createdAt: new Date().toISOString(),
           firstSignUpDate: user.metadata?.creationTime ? new Date(user.metadata.creationTime).toISOString() : new Date().toISOString(),
           signUpMethod: "Email/Password",
-          trialActivationDate: new Date().toISOString()
+          trialActivationDate: serverTimestamp()
         });
       } else {
         await signInWithEmailAndPassword(auth, email, password);
@@ -133,7 +133,7 @@ const AuthScreen = ({ onContinueAsGuest, isDarkMode, toggleTheme, initialIsSignU
           createdAt: new Date().toISOString(),
           firstSignUpDate: user.metadata?.creationTime ? new Date(user.metadata.creationTime).toISOString() : new Date().toISOString(),
           signUpMethod: "Google OAuth",
-          trialActivationDate: new Date().toISOString()
+          trialActivationDate: serverTimestamp()
         });
       }
     } catch (error) {

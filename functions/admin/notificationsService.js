@@ -128,7 +128,7 @@ async function sendAdminNotification({
         const response = await messaging.sendEachForMulticast(message);
         deliveredPushCount += response.successCount;
         if (response.failureCount > 0) {
-          response.responses.forEach((resp, idx) => {
+          response.responses.forEach((resp) => {
             if (!resp.success) {
               pushErrors.push(resp.error?.message || "Unknown FCM error");
             }

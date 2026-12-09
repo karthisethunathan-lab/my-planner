@@ -1,10 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { adminApi } from '../adminApi';
 import { ADMIN_CONFIG } from '../adminConfig';
 import {
   IconExternalLink,
   IconPackage,
-  IconVersions,
   IconRefresh,
   IconCheck,
   IconSparkles,

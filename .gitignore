@@ -49,3 +49,6 @@ firestore-debug.log*
 # Play Store tester lists (contain personal emails)
 play_store_testers*.txt
 play_store_testers*.csv
+
+# Firebase CLI deploy cache
+.firebase/

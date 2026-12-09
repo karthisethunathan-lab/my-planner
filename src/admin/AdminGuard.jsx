@@ -1,4 +1,3 @@
-import React from 'react';
 import { ADMIN_CONFIG } from './adminConfig';
 
 export default function AdminGuard({ user, userRole, children, onExitToPlanner }) {

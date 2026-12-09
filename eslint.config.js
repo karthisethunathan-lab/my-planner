@@ -19,7 +19,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['functions/**/*.js', 'grep.js'],
+    files: ['functions/**/*.js'],
     languageOptions: {
       globals: globals.node,
       sourceType: 'commonjs',

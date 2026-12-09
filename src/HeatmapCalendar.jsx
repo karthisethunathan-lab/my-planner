@@ -1,4 +1,3 @@
-import React from 'react';
 
 const HeatmapCalendar = ({ data, isDarkMode }) => {
   // data is an object mapping "YYYY-MM-DD" to check-in counts (number)

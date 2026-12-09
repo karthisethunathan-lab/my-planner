@@ -10,7 +10,7 @@ The owner Admin Dashboard provides real-time monitoring of Google Play Store vit
 
 ### 1. Access Control
 Access to `/admin` is restricted strictly to authorized administrators:
-- **Admin Allowlist:** `karthisethunathan@gmail.com`, `admin@fireapps.in`
+- **Admin Allowlist:** a fixed list of verified owner emails (see `functions/admin/authHelper.js`)
 - **Server Enforcement:** Firestore security rules and Cloud Functions ID-token verification block non-admins from reading/writing admin collections and sending push notifications.
 
 ### 2. Dashboard Features

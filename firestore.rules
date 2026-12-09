@@ -10,11 +10,20 @@ service cloud.firestore {
     // Helper: check if authenticated user is an authorized admin
     function isAdmin() {
       return request.auth != null && (
-        request.auth.token.email in ['karthisethunathan@gmail.com', 'admin@fireapps.in'] ||
+        (request.auth.token.email_verified == true &&
+         request.auth.token.email in ['karthisethunathan@gmail.com', 'admin@fireapps.in']) ||
         request.auth.token.admin == true ||
         (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
       );
+    }
+
+    // Trial start must be stamped with the server clock (serverTimestamp()), so it can't be
+    // back- or forward-dated to extend Premium.
+    function trialDateIsServerTime() {
+      return !('trialActivationDate' in request.resource.data)
+             || request.resource.data.trialActivationDate == null
+             || request.resource.data.trialActivationDate == request.time;
     }
 
     // Admin Dashboard Collections
@@ -57,6 +66,7 @@ service cloud.firestore {
       // Allow creating user profiles during signup without pre-set payment/admin fields
       allow create: if request.auth != null && request.auth.uid == userId
                     && request.resource.data.role == 'user'
+                    && trialDateIsServerTime()
                     && (!('isPremium' in request.resource.data) || request.resource.data.isPremium == false)
                     && !request.resource.data.keys().hasAny([
                       'razorpaySubscriptionId',
@@ -101,8 +111,8 @@ service cloud.firestore {
             'paymentProvider'
           ])
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['trialActivationDate'])
-              || !('trialActivationDate' in resource.data)
-              || resource.data.trialActivationDate == null))
+              || ((!('trialActivationDate' in resource.data) || resource.data.trialActivationDate == null)
+                  && trialDateIsServerTime())))
       );
 
 

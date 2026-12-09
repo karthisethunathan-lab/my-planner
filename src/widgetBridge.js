@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import { doc, updateDoc } from 'firebase/firestore';
+import { doc } from 'firebase/firestore';
 
 // Register the custom native HabitWidget plugin
 const HabitWidget = registerPlugin('HabitWidget');

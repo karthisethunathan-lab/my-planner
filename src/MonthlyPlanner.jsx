@@ -5,10 +5,9 @@ import {
   PieChart, Pie, Cell, Tooltip, ResponsiveContainer,
   LineChart, Line, XAxis, YAxis, CartesianGrid
 } from 'recharts';
-import { doc, getDoc, setDoc, updateDoc, collection, getDocs, query, where, arrayUnion, arrayRemove, onSnapshot } from "firebase/firestore";
+import { doc, getDoc, setDoc, updateDoc, collection, getDocs, onSnapshot, serverTimestamp } from "firebase/firestore";
 import { signOut } from "firebase/auth";
-import { db, auth, functions } from "./firebase";
-import { httpsCallable } from "firebase/functions";
+import { db, auth } from "./firebase";
 import './MonthlyPlanner.css';
 import PrivacyPolicy from './legal/PrivacyPolicy';
 import HeatmapCalendar from './HeatmapCalendar';
@@ -109,7 +108,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     const guestProfileStr = localStorage.getItem('guest_user_profile');
     let pData = {};
     if (guestProfileStr) {
-      try { pData = JSON.parse(guestProfileStr); } catch (e) {}
+      try { pData = JSON.parse(guestProfileStr); } catch { /* ignore corrupt guest data */ }
     }
     const updated = { ...pData, ...fields };
     localStorage.setItem('guest_user_profile', JSON.stringify(updated));
@@ -247,12 +246,15 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     }
   }, [isDarkMode]);
 
-  // Sync habits and progress to native Android home screen widget whenever they change
+  // Sync habits and progress to native Android home screen widget whenever they change.
+  // The widget always shows today, so only sync while the current month is on screen.
   useEffect(() => {
-    if (Capacitor.isNativePlatform() && !viewingUser) {
+    const now = new Date();
+    const isCurrentMonth = selectedYear === now.getFullYear() && selectedMonth === now.getMonth();
+    if (Capacitor.isNativePlatform() && !viewingUser && !isLoading && isCurrentMonth) {
       syncHabitsToNativeWidget(user, goals, progress);
     }
-  }, [user, goals, progress, viewingUser]);
+  }, [user, goals, progress, viewingUser, isLoading, selectedYear, selectedMonth]);
 
   // Check for and apply any habit toggles performed directly on the Android home screen widget
   useEffect(() => {
@@ -321,7 +323,9 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
 
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw new Error(data.error || `Server verification failed (${response.status})`);
+      const verifyErr = new Error(data.error || `Server verification failed (${response.status})`);
+      verifyErr.code = data.code || '';
+      throw verifyErr;
     }
     return data;
   };
@@ -442,7 +446,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       const guestProfileStr = localStorage.getItem('guest_user_profile');
       let pData = {};
       if (guestProfileStr) {
-        try { pData = JSON.parse(guestProfileStr); } catch (e) {}
+        try { pData = JSON.parse(guestProfileStr); } catch { /* ignore corrupt guest data */ }
       }
       const activeAccountName = pData.username || 'Guest Explorer';
       setUserDataProfile({
@@ -489,7 +493,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
           loadedNotes = data.reasonNotes || {};
           loadedLockState = data.isLocked || false;
           hasDoc = true;
-        } catch (e) {}
+        } catch { /* ignore corrupt guest data */ }
       }
 
       if (hasDoc) {
@@ -523,7 +527,8 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
 
     const unsubscribeProfile = onSnapshot(userProfileRef, (profileSnap) => {
       if (profileSnap.exists()) {
-        const pData = profileSnap.data();
+        // 'estimate' so a just-written serverTimestamp (trial start) isn't read as null
+        const pData = profileSnap.data({ serverTimestamps: 'estimate' });
         const activeAccountName = resolveProfileName(pData);
 
         setUserDataProfile({
@@ -1052,7 +1057,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     setGoals(reorderedGoals); setDraggedGoalIndex(null); await saveToFirebase(reorderedGoals, progress);
   };
   const handleDragStart = (e, index) => { if (viewingUser || isMonthLocked) return; setDraggedGoalIndex(index); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", index); };
-  const handleDragOver = (e, index) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; };
+  const handleDragOver = (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; };
 
   const propagateGoalsToFutureMonths = async (updatedGoals) => {
     if (viewingUser) return;
@@ -1111,10 +1116,13 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         reasonNotes: currentNotes, 
         isLocked: updatedLockState
       }, { merge: true });
-      await updateDoc(userProfileRef, {
-        lastConfiguredGoals: updatedGoals.map(g => ({ id: g.id, name: g.name, frequencyType: g.frequencyType, frequencyValue: g.frequencyValue }))
-      });
-      await propagateGoalsToFutureMonths(updatedGoals.map(g => ({ id: g.id, name: g.name, frequencyType: g.frequencyType, frequencyValue: g.frequencyValue })));
+      // Only sync the habit template when the habit list itself changed (not on every checkbox tap),
+      // since propagating reads every saved month.
+      if (updatedGoals !== goals) {
+        const goalTemplate = updatedGoals.map(g => ({ id: g.id, name: g.name, frequencyType: g.frequencyType, frequencyValue: g.frequencyValue }));
+        await updateDoc(userProfileRef, { lastConfiguredGoals: goalTemplate });
+        await propagateGoalsToFutureMonths(goalTemplate);
+      }
     } catch (err) { console.error(err); }
   };
 
@@ -1174,7 +1182,12 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
           source: 'MonthlyPlanner.jsx:executeMobileNativeIAP',
           type: 'billing_error'
         });
-        showAlert("Failed to complete purchase: " + (err?.message || "Please try again."), "Purchase Error", "error");
+        if (errCode === 'PLAY_VERIFY_UNAVAILABLE') {
+          setIsPaywallOpen(false);
+          showAlert(err.message, "Payment Received", "info");
+        } else {
+          showAlert("Failed to complete purchase: " + (err?.message || "Please try again."), "Purchase Error", "error");
+        }
       }
     } finally {
       setIsLoading(false);
@@ -1311,7 +1324,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         },
 
         // 🔒 TRANSACTION VALIDATION HOOK: Fires *only* when the mandate authorization is settled successfully
-        handler: async function (response) {
+        handler: async function () {
           try {
             setIsLoading(true);
 
@@ -1358,7 +1371,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       } else {
         const userProfileRef = doc(db, "users", safeUserId);
         await setDoc(userProfileRef, {
-          trialActivationDate: activationTimeISO
+          trialActivationDate: serverTimestamp()
         }, { merge: true });
         setTrialActivationDate(activationTimeISO);
         setIsPremium(true);
@@ -1442,7 +1455,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     try {
       const date = new Date(dateStr);
       return date.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
-    } catch (e) {
+    } catch {
       return dateStr;
     }
   };
@@ -1457,7 +1470,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         actDate.setFullYear(actDate.getFullYear() + 1);
       }
       return actDate.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
-    } catch (e) {
+    } catch {
       return "N/A";
     }
   };

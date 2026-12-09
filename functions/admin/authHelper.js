@@ -33,7 +33,9 @@ async function verifyAdmin(req) {
 
   const email = (decodedToken.email || "").toLowerCase();
   const hasAdminClaim = decodedToken.admin === true;
-  const isAllowlisted = ADMIN_EMAILS.includes(email);
+  // Only trust the email allowlist when the email is verified; otherwise anyone could
+  // register an unclaimed admin address with email/password sign-up.
+  const isAllowlisted = decodedToken.email_verified === true && ADMIN_EMAILS.includes(email);
 
   if (isAllowlisted || hasAdminClaim) {
     return decodedToken;

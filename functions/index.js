@@ -148,6 +148,15 @@ exports.razorpayWebhook = onRequest({ cors: false }, async (req, res) => {
                 const db = admin.firestore();
                 const userDocRef = db.collection("users").doc(userUid);
 
+                // Ignore cancellation of an older subscription (e.g. the monthly plan we
+                // auto-cancel after a yearly upgrade) so the user's new plan stays active.
+                const currentSnap = await userDocRef.get();
+                const currentSubId = currentSnap.exists ? currentSnap.data().razorpaySubscriptionId : null;
+                if (currentSubId && currentSubId !== subscriptionObj.id) {
+                    console.log(`Ignoring ${event} for old subscription ${subscriptionObj.id}; user ${userUid} is on ${currentSubId}`);
+                    return res.status(200).send("OK");
+                }
+
                 await userDocRef.update({
                     isPremium: false,
                     premiumPlanTier: "",
@@ -232,6 +241,13 @@ exports.razorpayWebhook = onRequest({ cors: false }, async (req, res) => {
                 let subscriptionId = null;
                 if (userDoc.exists) {
                     subscriptionId = userDoc.data().razorpaySubscriptionId;
+                }
+
+                // A refund on a payment from an older subscription must not revoke the current plan.
+                const refundedSubId = payload.payment?.entity?.subscription_id;
+                if (refundedSubId && subscriptionId && refundedSubId !== subscriptionId) {
+                    console.log(`Ignoring refund for old subscription ${refundedSubId}; user ${userUid} is on ${subscriptionId}`);
+                    return res.status(200).send("OK");
                 }
 
                 await userDocRef.update({
@@ -328,11 +344,16 @@ exports.verifyPlaySubscription = onRequest({
         const planTier = resolvedProductId.includes("yearly") ? "yearly" : "monthly";
         const nowIso = new Date().toISOString();
 
+        // Keep the original activation date when re-verifying the same purchase on app launch.
+        const currentSnap = await db.collection("users").doc(uid).get();
+        const currentData = currentSnap.exists ? currentSnap.data() : {};
+        const isSamePurchase = currentData.playPurchaseToken === purchaseToken && currentData.premiumActivationDate;
+
         await db.collection("users").doc(uid).set({
             isPremium: true,
             premiumPlanTier: planTier,
             subscriptionStatus: "active",
-            premiumActivationDate: nowIso,
+            premiumActivationDate: isSamePurchase ? currentData.premiumActivationDate : nowIso,
             playPurchaseToken: purchaseToken,
             playOrderId: verification.orderId || "",
             playProductId: resolvedProductId,
@@ -350,6 +371,21 @@ exports.verifyPlaySubscription = onRequest({
             subscriptionState: verification.subscriptionState
         });
     } catch (error) {
+        // Google Play API rejected our service account (missing Play Console permissions).
+        // The user's payment already went through, so tell them activation is pending, not failed.
+        const googleStatus = error?.response?.status || (typeof error?.code === "number" ? error.code : null);
+        const isPlayApiCall = String(error?.response?.config?.url || "").includes("androidpublisher");
+        if (isPlayApiCall && (googleStatus === 401 || googleStatus === 403)) {
+            console.error(`verifyPlaySubscription: Play API permission denied (${googleStatus}). ` +
+                "Grant the Cloud Functions service account 'View financial data' and " +
+                "'Manage orders and subscriptions' in Play Console > Users and permissions.");
+            return res.status(503).json({
+                code: "PLAY_VERIFY_UNAVAILABLE",
+                error: "Your Google Play payment was received, but we couldn't confirm it yet. " +
+                    "Premium will activate shortly. If it doesn't, tap Restore Purchases."
+            });
+        }
+
         console.error("verifyPlaySubscription error:", error);
         const status = error.statusCode || 500;
         return res.status(status).json({
@@ -427,67 +463,6 @@ exports.cancelSubscription = onRequest({ cors: ALLOWED_ORIGINS }, async (req, re
     }
 });
 
-exports.broadcastApkUpdate = onRequest({ cors: ALLOWED_ORIGINS }, async (req, res) => {
-    if (req.method !== "POST") {
-        return res.status(405).send("Method Not Allowed");
-    }
-
-    try {
-        await verifyAdmin(req);
-    } catch (authErr) {
-        return res.status(authErr.statusCode || 401).json({ error: authErr.message });
-    }
-
-    try {
-        const db = admin.firestore();
-
-        console.log("Starting APK Update Clean-up & Premium Broadcast...");
-        const usersSnap = await db.collection("users").get();
-        console.log(`Found ${usersSnap.size} users to process.`);
-
-        const newNotification = {
-            id: "apk-update-premium-" + Date.now(),
-            text: "📢 New Workout Tracker mobile APK is available! Click 'Download Mobile APK' in the menu to get the latest features.",
-            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        };
-
-        let notifiedCount = 0;
-        const docs = usersSnap.docs;
-        const BATCH_LIMIT = 450;
-
-        for (let i = 0; i < docs.length; i += BATCH_LIMIT) {
-            const batch = db.batch();
-            const chunk = docs.slice(i, i + BATCH_LIMIT);
-            chunk.forEach(userDoc => {
-                const data = userDoc.data();
-                const systemAlertLogs = Array.isArray(data.systemAlertLogs) ? data.systemAlertLogs : [];
-
-                // 1. Remove all old notifications starting with "apk-update-"
-                const filteredLogs = systemAlertLogs.filter(
-                    log => log && typeof log.id === "string" && !log.id.startsWith("apk-update-")
-                );
-
-                // 2. If the user is premium, add the new simple notification
-                if (data.isPremium === true) {
-                    filteredLogs.push(newNotification);
-                    notifiedCount++;
-                }
-
-                batch.update(db.collection("users").doc(userDoc.id), {
-                    systemAlertLogs: filteredLogs
-                });
-            });
-            await batch.commit();
-        }
-
-        console.log(`Cleanup complete. Broadcasted to ${notifiedCount} premium users.`);
-        return res.status(200).send(`Success: Cleaned logs for all users. Sent premium alert to ${notifiedCount} users.`);
-    } catch (err) {
-        console.error("Error updating notifications:", err);
-        return res.status(500).send("Internal server error.");
-    }
-});
-
 // ==========================================
 // ADMIN DASHBOARD BACKEND SERVICES & APIS
 // ==========================================
@@ -504,7 +479,7 @@ exports.syncPlayScheduled = onSchedule({
     schedule: "0 2 * * *",
     timeZone: "UTC",
     memory: "512MiB"
-}, async (event) => {
+}, async () => {
     console.log("Running scheduled Play Console daily sync...");
     try {
         await syncPlayConsoleStats();

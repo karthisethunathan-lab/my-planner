@@ -88,7 +88,7 @@ function App() {
         } catch {
           // Ignore storage quota / private mode failures
         }
-        const isAdminEmail = ['karthisethunathan@gmail.com', 'admin@fireapps.in'].includes(currentUser.email?.toLowerCase());
+        const isAdminEmail = currentUser.emailVerified && ['karthisethunathan@gmail.com', 'admin@fireapps.in'].includes(currentUser.email?.toLowerCase());
         getDoc(doc(db, "users", currentUser.uid))
           .then((userDocSnap) => {
             if (userDocSnap.exists()) {

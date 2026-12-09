@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import './MiniWidget.css';
 
 /**
@@ -89,9 +89,6 @@ const MiniWidget = ({
   // --- Data ---
   const safeGoals = (goals || []).filter(g => g && g.id);
   const visibleGoals = safeGoals.slice(0, 8); // cap at 8 in widget
-  const isFutureDay = !isViewingCurrentMonth
-    ? false
-    : todayDay < today.getDate();
 
   const checkedCount = visibleGoals.filter(g => {
     const key = `${selectedYear}-${selectedMonth}-${g.id}-${todayDay}`;

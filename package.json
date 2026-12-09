@@ -8,7 +8,6 @@
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "grep": "node grep.js",
     "register-build": "node scripts/register_build.cjs",
     "backfill-users": "node scripts/backfill_users.cjs"
   },

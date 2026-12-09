@@ -1,5 +1,5 @@
 import { auth, db } from '../firebase';
-import { collection, getDocs, doc, getDoc, setDoc, updateDoc, arrayUnion, query, orderBy, limit, addDoc } from 'firebase/firestore';
+import { collection, getDocs, doc, getDoc, setDoc, updateDoc, arrayUnion, query, limit, addDoc } from 'firebase/firestore';
 
 /**
  * Gets the current admin user's Firebase Auth ID token.
