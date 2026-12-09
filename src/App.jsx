@@ -29,6 +29,10 @@ function App() {
     }
   });
   const [userRole, setUserRole] = useState('user');
+  // True once Firebase has confirmed the session AND the role lookup finished.
+  // Until then 'user' may be the cached copy (no emailVerified), which the admin
+  // check would reject for a moment.
+  const [accessChecked, setAccessChecked] = useState(false);
   const [routingLoading, setRoutingLoading] = useState(() => {
     try {
       return localStorage.getItem('planner-user-cached') ? false : true;
@@ -104,7 +108,8 @@ function App() {
           .catch((error) => {
             console.error("Error fetching user role:", error);
             setUserRole(isAdminEmail ? 'admin' : 'user');
-          });
+          })
+          .finally(() => setAccessChecked(true));
 
         initializeUserTelemetry(currentUser);
       } else {
@@ -115,6 +120,7 @@ function App() {
           return null;
         });
         setUserRole('user');
+        setAccessChecked(true);
         try {
           localStorage.removeItem('planner-user-cached');
         } catch {
@@ -145,6 +151,9 @@ function App() {
                        new URLSearchParams(window.location.search).get('admin') === 'true';
 
   if (isAdminRoute) {
+    if (!accessChecked) {
+      return <LoadingScreen message="Checking access…" />;
+    }
     if (!user) {
       return (
         <AuthScreen 

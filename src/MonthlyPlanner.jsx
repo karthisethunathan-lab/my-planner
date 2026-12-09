@@ -162,6 +162,8 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   const [editingTaskId, setEditingTaskId] = useState(null);
   const [editingTaskText, setEditingTaskText] = useState('');
   const [systemAlertLogs, setSystemAlertLogs] = useState([]);
+  // When the user last opened the bell; alerts sent after it count as unread.
+  const [alertsLastSeenAt, setAlertsLastSeenAt] = useState(null);
 
   const [goals, setGoals] = useState([]);
   const [newGoal, setNewGoal] = useState('');
@@ -530,6 +532,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         setEditDob(pData.dob || '');
         setEditProfilePic(pData.profilePic || 'https://api.dicebear.com/7.x/bottts/svg?seed=default');
         setSystemAlertLogs(pData.systemAlertLogs || []);
+        setAlertsLastSeenAt(pData.alertsLastSeenAt || null);
         setDailyTasks(pData.dailyTasks || []);
 
         setSubscriptionDetails({
@@ -769,6 +772,28 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     setPaywallReason(reasonText);
     setIsPaywallOpen(true);
     return false;
+  };
+
+  // Alert time: sentAt (newer alerts) or the millisecond stamp in the id ("admin-alert-<ms>").
+  const getAlertTime = (alertLog) => {
+    const fromSentAt = Date.parse(alertLog?.sentAt || '');
+    if (!isNaN(fromSentAt)) return fromSentAt;
+    const fromId = Number(String(alertLog?.id || '').split('-').pop());
+    return Number.isFinite(fromId) ? fromId : 0;
+  };
+  const lastSeenMs = Date.parse(alertsLastSeenAt || '') || 0;
+  const unreadAlertCount = systemAlertLogs.filter(a => getAlertTime(a) > lastSeenMs).length;
+
+  const handleToggleNotifications = () => {
+    const opening = !showNotifications;
+    setShowNotifications(opening);
+    if (opening && unreadAlertCount > 0) {
+      const nowIso = new Date().toISOString();
+      setAlertsLastSeenAt(nowIso);
+      if (!isGuest) {
+        updateDoc(userProfileRef, { alertsLastSeenAt: nowIso }).catch(err => console.warn('Could not save notification read state:', err));
+      }
+    }
   };
 
   const handleClearSystemAlertLogs = async () => {
@@ -1993,10 +2018,10 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
           </div>
         </div>
         <div className="top-bar-right-side">
-          <div className="notification-bell-wrapper" onClick={() => setShowNotifications(!showNotifications)}>
+          <div className="notification-bell-wrapper" onClick={handleToggleNotifications}>
             <span className="bell-icon">🔔</span>
-            {systemAlertLogs.length > 0 && (
-              <span className="notification-badge">{systemAlertLogs.length}</span>
+            {unreadAlertCount > 0 && (
+              <span className="notification-badge">{unreadAlertCount}</span>
             )}
 
             {showNotifications && (
@@ -2004,7 +2029,11 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                 {systemAlertLogs.slice().reverse().map(alertLog => (
                   <div className="notification-item system-history-log-item" key={alertLog.id}>
                     <p style={{ color: '#475569', fontSize: '12px' }}>{alertLog.text}</p>
-                    <span style={{ fontSize: '10px', opacity: 0.5, float: 'right' }}>{alertLog.timestamp}</span>
+                    <span style={{ fontSize: '10px', opacity: 0.5, float: 'right' }}>
+                      {alertLog.sentAt
+                        ? new Date(alertLog.sentAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+                        : alertLog.timestamp}
+                    </span>
                   </div>
                 ))}
 
@@ -2171,6 +2200,22 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
           >
             {isDarkMode ? '☀️ Light Mode' : '🌙 Dark Mode'} {!isPremium && '🔒'}
           </button>
+
+          {/* Policies and support (moved here from the page footer) */}
+          <button
+            onClick={() => { setIsLegalModalOpen(true); setIsMenuOpen(false); }}
+            className="menu-nav-link-btn"
+          >
+            📄 Privacy, Terms & Refunds
+          </button>
+          <a
+            href="mailto:karthisethunathan@gmail.com?subject=Monthly%20Planner%20support"
+            className="menu-nav-link-btn"
+            style={{ display: 'block', textDecoration: 'none', boxSizing: 'border-box' }}
+            onClick={() => setIsMenuOpen(false)}
+          >
+            ✉️ Contact Support
+          </a>
 
           <button
             onClick={() => {
@@ -3681,43 +3726,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
           )}
         </>
       )}
-
-      <div className="workspace-trust-footer" style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '24px 0 16px 0', marginTop: '20px', borderTop: `1px solid ${isDarkMode ? '#1e293b' : '#e2e8f0'}` }}>
-        <p style={{ fontSize: '12px', color: '#64748b', margin: 0 }}>
-          © {new Date().getFullYear()} Monthly Planner. All rights reserved. Secured via 128-bit Encryption.
-        </p>
-        <div style={{ marginTop: '6px', fontSize: '12px', color: '#64748b', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px', flexWrap: 'wrap' }}>
-          <span>Part of the</span>
-          <a
-            href="https://www.fireapps.in"
-            target="_blank"
-            rel="noopener"
-            style={{
-              color: '#ff6b00',
-              fontWeight: '700',
-              textDecoration: 'none',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '4px',
-              letterSpacing: '0.3px'
-            }}
-            title="FIREAPPS — Modern Web Applications, SaaS & Digital Products"
-          >
-            🔥 FIREAPPS
-          </a>
-          <span>Ecosystem</span>
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'center', flexDirection: 'column', gap: '4px', marginTop: '8px' }}>
-          <div>
-            <button type="button" onClick={() => setIsLegalModalOpen(true)} style={{ background: 'none', border: 'none', color: '#207585', fontSize: '12px', cursor: 'pointer', fontWeight: '600', textDecoration: 'underline' }}>
-              Privacy Policy, Terms & Refund Framework Agreements
-            </button>
-          </div>
-          <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
-            Merchant Support Desk: <a href="mailto:karthisethunathan@gmail.com" style={{ color: '#207585', textDecoration: 'none', fontWeight: 'bold' }}>karthisethunathan@gmail.com</a>
-          </div>
-        </div>
-      </div>
 
       {showMiniWidget && (
         <MiniWidget

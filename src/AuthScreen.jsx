@@ -355,6 +355,11 @@ const AuthScreen = ({ onContinueAsGuest, initialIsSignUp }) => {
             🔥 FIREAPPS
           </a>
           <span> Ecosystem</span>
+          <div style={{ marginTop: '6px', display: 'flex', justifyContent: 'center', gap: '12px', flexWrap: 'wrap' }}>
+            <a href="/privacy" style={{ color: '#64748b' }}>Privacy</a>
+            <a href="/terms" style={{ color: '#64748b' }}>Terms & Refunds</a>
+            <a href="mailto:karthisethunathan@gmail.com" style={{ color: '#64748b' }}>Support</a>
+          </div>
         </div>
       </div>
     </div>
