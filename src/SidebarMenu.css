@@ -74,7 +74,35 @@
   cursor: pointer;
 }
 .sb-close:hover { background: rgba(255, 255, 255, 0.24); }
-.sb-profile { display: flex; align-items: center; gap: 14px; padding-right: 36px; }
+.sb-profile {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: calc(100% - 36px);
+  margin: -6px;
+  padding: 6px;
+  border: none;
+  border-radius: 16px;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.sb-profile:hover, .sb-profile:focus-visible { background: rgba(255, 255, 255, 0.1); }
+.sb-profile:hover .sb-avatar { transform: scale(1.04); }
+.sb-avatar { transition: transform 0.15s; }
+.sb-profile-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffd2a3;
+}
+.sb-profile-link span { font-size: 15px; line-height: 1; }
 .sb-avatar {
   width: 56px;
   height: 56px;

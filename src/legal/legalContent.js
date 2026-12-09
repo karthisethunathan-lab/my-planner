@@ -1,6 +1,6 @@
 // Single source of truth for the Privacy Policy, Terms & Conditions and Help Center.
-// Used by the in-app pages (src/legal/InfoPage.jsx). The public pages in public/privacy.html
-// and public/terms.html are separate files: keep them in step when this text changes.
+// Used by the in-app pages (src/legal/InfoPage.jsx) and by scripts/build-legal-pages.mjs, which
+// regenerates public/privacy.html and public/terms.html from it on every build.
 //
 // Text supports **bold** only. Keep it plain and accurate to what the app really does.
 

@@ -46,7 +46,7 @@ export default function SidebarMenu({
   onManageSubscription, onGoPremium,
   onToggleTheme,
   isAdmin, onOpenAdmin,
-  onOpenInfo, onLogout,
+  onOpenInfo, onOpenProfile, onLogout,
 }) {
   const onCloseRef = useRef(onClose);
   useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
@@ -68,15 +68,16 @@ export default function SidebarMenu({
       <aside className="sb-panel" role="dialog" aria-modal="true" aria-label="Main menu">
         <header className="sb-header">
           <button type="button" className="sb-close" onClick={onClose} aria-label="Close menu">{icons.close}</button>
-          <div className="sb-profile">
+          <button type="button" className="sb-profile" onClick={onOpenProfile} aria-label="Open Personal Information">
             {profile.avatar
               ? <img src={profile.avatar} alt="" className="sb-avatar" />
               : <span className="sb-avatar sb-avatar-fallback">{initial}</span>}
             <div className="sb-profile-text">
               <h2 className="sb-name" title={profile.name}>{profile.name || 'User'}</h2>
               {profile.email && !isGuest && <div className="sb-email" title={profile.email}>{profile.email}</div>}
+              <div className="sb-profile-link">Personal Information <span aria-hidden="true">›</span></div>
             </div>
-          </div>
+          </button>
           <div className="sb-chips">
             {isGuest
               ? <span className="sb-chip">Guest</span>

@@ -2082,7 +2082,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
               );
             })()}
           </div>
-          <div className="top-bar-profile-trigger" onClick={() => setIsProfileModalOpen(true)}><img src={userDataProfile.profilePic} alt="User Avatar" className="profile-trigger-avatar" /></div>
         </div>
       </div>
 
@@ -2183,6 +2182,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         isAdmin={userRole === 'admin'}
         onOpenAdmin={() => { window.location.href = '/admin'; }}
         onOpenInfo={(page) => { setIsMenuOpen(false); setInfoPage(page); }}
+        onOpenProfile={() => { setIsMenuOpen(false); setIsProfileModalOpen(true); }}
         onLogout={() => {
           setIsMenuOpen(false);
           document.body.classList.remove('dark-theme');
