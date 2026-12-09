@@ -18,12 +18,15 @@ service cloud.firestore {
       );
     }
 
-    // Trial start must be stamped with the server clock (serverTimestamp()), so it can't be
-    // back- or forward-dated to extend Premium.
+    // New app versions stamp the trial start with serverTimestamp(). Older versions (<= 1.0.7)
+    // still send an ISO string, so strings stay allowed until those versions are retired; the
+    // app ignores trial dates in the future, so a forged future date grants nothing.
+    // TODO: drop the `is string` branch once 1.0.7 and older are no longer in use.
     function trialDateIsServerTime() {
       return !('trialActivationDate' in request.resource.data)
              || request.resource.data.trialActivationDate == null
-             || request.resource.data.trialActivationDate == request.time;
+             || request.resource.data.trialActivationDate == request.time
+             || request.resource.data.trialActivationDate is string;
     }
 
     // Admin Dashboard Collections

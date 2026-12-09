@@ -557,7 +557,9 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         setTrialActivationDate(cloudTrialDate);
         const parsedCloudTrialDate = parseDateSafely(cloudTrialDate);
         const now = Date.now();
-        const hasActiveTrial = parsedCloudTrialDate && (now - parsedCloudTrialDate.getTime() < 3 * 24 * 60 * 60 * 1000);
+        // A trial start in the future (beyond small clock skew) is forged; treat it as no trial.
+        const trialElapsedMs = parsedCloudTrialDate ? now - parsedCloudTrialDate.getTime() : null;
+        const hasActiveTrial = trialElapsedMs !== null && trialElapsedMs > -5 * 60 * 1000 && trialElapsedMs < 3 * 24 * 60 * 60 * 1000;
 
         if (pData.isPremium === true || hasActiveTrial) {
           setIsPremium(true);
@@ -1556,6 +1558,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
 
   const parsedTrialDateForUser = parseDateSafely(trialActivationDate);
   const isTrialUser = isPremium && parsedTrialDateForUser && 
+    (renderNowMs - parsedTrialDateForUser.getTime() > -5 * 60 * 1000) &&
     (renderNowMs - parsedTrialDateForUser.getTime() < 3 * 24 * 60 * 60 * 1000) && 
     (!subscriptionDetails.status || (subscriptionDetails.status !== 'active' && subscriptionDetails.status !== 'authenticated'));
   const completionPercentage = totalMonthTarget === 0 ? 0 : Math.round((totalMonthCompleted / totalMonthTarget) * 100);
