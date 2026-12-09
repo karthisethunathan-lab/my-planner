@@ -27,6 +27,7 @@ export default function ReviewsView() {
       setReviews(list || []);
     } catch (err) {
       console.error('Failed to load reviews:', err);
+      setStatusMessage(`Error: ${err.message}`);
     } finally {
       setLoading(false);
     }
@@ -169,7 +170,7 @@ export default function ReviewsView() {
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                         <IconSmartphone width={12} height={12} /> {rev.device || 'Android Device'}
                       </span>
-                      <span>v{rev.appVersion || '1.0.4'}</span>
+                      <span>{rev.appVersion ? `v${rev.appVersion}` : 'version unknown'}</span>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                         <IconCalendar width={12} height={12} /> {new Date(rev.lastModified).toLocaleDateString()}
                       </span>

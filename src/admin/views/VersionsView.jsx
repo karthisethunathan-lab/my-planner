@@ -29,19 +29,14 @@ export default function VersionsView({ tracksInfo = {}, analytics = {} }) {
     loadBuilds();
   }, []);
 
-  const tracks = tracksInfo.tracks || [
-    { track: 'production', versionName: '1.0.4', versionCode: 5, status: 'completed' },
-    { track: 'open', versionName: '1.0.4', versionCode: 5, status: 'completed' },
-    { track: 'closed', versionName: '1.0.4', versionCode: 5, status: 'completed' },
-    { track: 'internal', versionName: '1.0.4', versionCode: 5, status: 'completed' }
-  ];
-
-  const prodTrack = tracks.find(t => t.track === 'production') || { versionName: '1.0.4', versionCode: 5 };
+  // Only real data from Play; an empty list means Play is not connected or nothing is released.
+  const tracks = tracksInfo.tracks || [];
+  const prodTrack = tracks.find(t => t.track === 'production' && t.versionCode) || { versionName: null, versionCode: 0, status: null };
   const latestLocalBuild = builds[0] || {
     versionName: ADMIN_CONFIG.appVersion,
     versionCode: ADMIN_CONFIG.appBuildCode,
     fileName: 'app-release.aab',
-    fileSize: '28.4 MB',
+    fileSize: null,
     timestamp: new Date().toISOString()
   };
 
@@ -50,6 +45,9 @@ export default function VersionsView({ tracksInfo = {}, analytics = {} }) {
     (latestLocalBuild.versionName !== prodTrack.versionName && latestLocalBuild.versionCode >= (prodTrack.versionCode || 0));
 
   const versionDistribution = analytics.charts?.versionDistribution || [];
+  // Newest version on any Play track (production may be empty during testing).
+  const newestTrack = [...tracks].filter(t => t.versionCode).sort((a, b) => Number(b.versionCode) - Number(a.versionCode))[0];
+  const latestVersion = newestTrack?.versionName || ADMIN_CONFIG.appVersion;
 
   const handleOpenPlayConsole = () => {
     window.open(ADMIN_CONFIG.playConsoleReleaseUrl, '_blank', 'noopener,noreferrer');
@@ -79,7 +77,7 @@ export default function VersionsView({ tracksInfo = {}, analytics = {} }) {
           <div className="alert-content">
             <h3 className="alert-heading">New build ready — pending production release</h3>
             <p>
-              Local build <strong>v{latestLocalBuild.versionName} (Build {latestLocalBuild.versionCode})</strong> is compiled and ready to upload over Google Play Production <strong>v{prodTrack.versionName} (Build {prodTrack.versionCode})</strong>.
+              Local build <strong>v{latestLocalBuild.versionName} (Build {latestLocalBuild.versionCode})</strong> is newer than {prodTrack.versionName ? <>Google Play production <strong>v{prodTrack.versionName} (Build {prodTrack.versionCode})</strong></> : "anything in production"}.
             </p>
           </div>
           <button className="admin-btn admin-btn-primary" onClick={handleOpenPlayConsole}>
@@ -105,10 +103,10 @@ export default function VersionsView({ tracksInfo = {}, analytics = {} }) {
 
         <div className="comparison-card play-card">
           <div className="card-tag">Play Console Production Track</div>
-          <div className="version-large">v{prodTrack.versionName || '1.0.4'}</div>
-          <div className="version-sub">Build Code {prodTrack.versionCode || 5}</div>
+          <div className="version-large">{prodTrack.versionName ? `v${prodTrack.versionName}` : 'Not released'}</div>
+          <div className="version-sub">{prodTrack.versionCode ? `Build Code ${prodTrack.versionCode}` : 'No production release yet'}</div>
           <div className="version-meta">
-            <span>Status: <strong style={{ color: 'var(--admin-success)' }}>{prodTrack.status || 'Active in rollout'}</strong></span>
+            <span>Status: <strong style={{ color: 'var(--admin-success)' }}>{prodTrack.status || '—'}</strong></span>
             <span>Package: {ADMIN_CONFIG.packageName}</span>
           </div>
         </div>
@@ -136,8 +134,8 @@ export default function VersionsView({ tracksInfo = {}, analytics = {} }) {
                       {t.track.toUpperCase()}
                     </span>
                   </td>
-                  <td><strong>v{t.versionName || '1.0.4'}</strong></td>
-                  <td>{t.versionCode || 5}</td>
+                  <td><strong>{t.versionName ? `v${t.versionName}` : '—'}</strong></td>
+                  <td>{t.versionCode || '—'}</td>
                   <td>
                     <span className="badge-pill badge-live">
                       <IconCheck width={11} height={11} /> {t.status || 'Active'}
@@ -172,10 +170,7 @@ export default function VersionsView({ tracksInfo = {}, analytics = {} }) {
             <tbody>
               {versionDistribution.length === 0 ? (
                 <tr>
-                  <td><strong>v1.0.4</strong></td>
-                  <td>100% of active users</td>
-                  <td><span className="badge-pill badge-live">Current</span></td>
-                  <td>Up to date</td>
+                  <td colSpan="4" style={{ textAlign: "center", padding: 24, color: "var(--admin-text-muted)" }}>No version data from users yet.</td>
                 </tr>
               ) : (
                 versionDistribution.map((item) => (
@@ -185,14 +180,14 @@ export default function VersionsView({ tracksInfo = {}, analytics = {} }) {
                     </td>
                     <td>{item.count} users</td>
                     <td>
-                      {item.version === prodTrack.versionName ? (
-                        <span className="badge-pill badge-live">Current Production</span>
+                      {item.version === latestVersion ? (
+                        <span className="badge-pill badge-live">Latest{newestTrack ? ` (${newestTrack.track})` : ""}</span>
                       ) : (
-                        <span className="badge-pill badge-outdated">Legacy Version</span>
+                        <span className="badge-pill badge-outdated">Older version</span>
                       )}
                     </td>
                     <td>
-                      {item.version === prodTrack.versionName
+                      {item.version === latestVersion
                         ? 'No action required'
                         : 'Send push notification reminder to update app'}
                     </td>

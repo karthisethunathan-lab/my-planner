@@ -34,15 +34,18 @@ export default function AdminDashboard({ user, userRole, isDarkMode, toggleTheme
   const [dateRange, setDateRange] = useState(30);
   const [lastRefreshed, setLastRefreshed] = useState(new Date());
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
   const loadData = async (days = dateRange) => {
     setLoading(true);
+    setLoadError('');
     try {
       const data = await adminApi.getDashboardData(days);
       setDashboardData(data);
       setLastRefreshed(new Date());
     } catch (err) {
       console.error('Failed to load dashboard data:', err);
+      setLoadError(err.message || 'Could not load dashboard data.');
     } finally {
       setLoading(false);
     }
@@ -64,11 +67,13 @@ export default function AdminDashboard({ user, userRole, isDarkMode, toggleTheme
 
   const handleSyncPlay = async () => {
     setSyncing(true);
+    setLoadError('');
     try {
       await adminApi.syncPlayData();
       await loadData(dateRange);
     } catch (err) {
       console.error('Sync failed:', err);
+      setLoadError('Play sync failed: ' + (err.message || 'unknown error'));
     } finally {
       setSyncing(false);
     }
@@ -118,8 +123,8 @@ export default function AdminDashboard({ user, userRole, isDarkMode, toggleTheme
             >
               <span className="nav-icon"><IconStar width={17} height={17} /></span>
               <span className="nav-label">Reviews</span>
-              {dashboardData?.playStats?.overview?.newReviewsCount > 0 && (
-                <span className="nav-badge">{dashboardData.playStats.overview.newReviewsCount}</span>
+              {dashboardData?.attention?.unansweredReviews > 0 && (
+                <span className="nav-badge">{dashboardData.attention.unansweredReviews}</span>
               )}
             </button>
 
@@ -162,6 +167,9 @@ export default function AdminDashboard({ user, userRole, isDarkMode, toggleTheme
             >
               <span className="nav-icon"><IconCrash width={17} height={17} /></span>
               <span className="nav-label">Crash Logs</span>
+              {dashboardData?.attention?.unresolvedErrors > 0 && (
+                <span className="nav-badge">{dashboardData.attention.unresolvedErrors}</span>
+              )}
             </button>
           </nav>
 
@@ -200,7 +208,7 @@ export default function AdminDashboard({ user, userRole, isDarkMode, toggleTheme
                 <IconMenu width={18} height={18} />
               </button>
               <h1 className="header-page-title">
-                {activeTab === 'overview' && 'Google Play Overview & Store Health'}
+                {activeTab === 'overview' && 'Overview'}
                 {activeTab === 'reviews' && 'Google Play Customer Reviews'}
                 {activeTab === 'users' && 'User Management & Subscriptions'}
                 {activeTab === 'traffic' && 'Traffic, Stickiness & Engagement'}
@@ -211,10 +219,6 @@ export default function AdminDashboard({ user, userRole, isDarkMode, toggleTheme
             </div>
 
             <div className="header-right">
-              <div className="live-pulse-badge">
-                <span className="pulse-dot" />
-                <span>Live Telemetry Active</span>
-              </div>
               <span className="sync-time-indicator">
                 Last synced: {lastRefreshed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
               </span>
@@ -232,6 +236,14 @@ export default function AdminDashboard({ user, userRole, isDarkMode, toggleTheme
 
           {/* Dynamic View Body */}
           <section className="admin-content-pane">
+            {loadError && (
+              <div className="admin-error-banner" role="alert">
+                <span>⚠️ {loadError}</span>
+                <button className="admin-btn admin-btn-secondary" onClick={() => loadData(dateRange)} disabled={loading}>
+                  Retry
+                </button>
+              </div>
+            )}
             {activeTab === 'overview' && (
               <OverviewView
                 data={dashboardData}
@@ -239,6 +251,8 @@ export default function AdminDashboard({ user, userRole, isDarkMode, toggleTheme
                 onSync={handleSyncPlay}
                 syncing={syncing}
                 onNavigate={handleTabSelect}
+                dateRange={dateRange}
+                isDarkMode={isDarkMode}
               />
             )}
 

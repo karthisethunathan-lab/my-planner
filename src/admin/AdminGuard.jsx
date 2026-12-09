@@ -17,7 +17,8 @@ export default function AdminGuard({ user, userRole, children, onExitToPlanner }
   }
 
   const userEmail = (user.email || '').toLowerCase();
-  const isAllowlisted = ADMIN_CONFIG.adminEmails.map(e => e.toLowerCase()).includes(userEmail);
+  // Matches the server: an allowlisted email only counts once it is verified.
+  const isAllowlisted = user.emailVerified === true && ADMIN_CONFIG.adminEmails.map(e => e.toLowerCase()).includes(userEmail);
   const isAdminRole = userRole === 'admin';
 
   if (!isAllowlisted && !isAdminRole) {

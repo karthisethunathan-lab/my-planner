@@ -469,7 +469,7 @@ exports.cancelSubscription = onRequest({ cors: ALLOWED_ORIGINS }, async (req, re
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { verifyAdmin } = require("./admin/authHelper");
 const { syncPlayConsoleStats, syncPlayReviews, replyToPlayReview, getPlayTracks } = require("./admin/playService");
-const { estimateNotificationRecipients, sendAdminNotification } = require("./admin/notificationsService");
+const { estimateNotificationRecipients, sendAdminNotification, processScheduledNotifications } = require("./admin/notificationsService");
 const { getDashboardAnalytics } = require("./admin/analyticsService");
 
 /**
@@ -487,6 +487,22 @@ exports.syncPlayScheduled = onSchedule({
         console.log("Scheduled sync finished successfully.");
     } catch (err) {
         console.error("Scheduled sync error:", err);
+    }
+});
+
+/**
+ * Sends admin notifications that were scheduled for later, every 5 minutes.
+ */
+exports.sendScheduledNotifications = onSchedule({
+    schedule: "every 5 minutes",
+    timeZone: "UTC",
+    memory: "256MiB"
+}, async () => {
+    try {
+        const { sent } = await processScheduledNotifications();
+        if (sent > 0) console.log(`Sent ${sent} scheduled notification(s).`);
+    } catch (err) {
+        console.error("Scheduled notification run failed:", err);
     }
 });
 
@@ -605,7 +621,14 @@ exports.adminApi = onRequest({
                     appBuildCode: data.appBuildCode || 5,
                     platform: data.platform || "android",
                     role: data.role || "user",
-                    hasFcmToken: !!data.fcmToken
+                    hasFcmToken: !!data.fcmToken,
+                    paymentProvider: data.paymentProvider || (data.playPurchaseToken ? "google_play" : (data.razorpaySubscriptionId ? "razorpay" : "")),
+                    cancelAtCycleEnd: data.cancelAtCycleEnd === true,
+                    premiumCancelledDate: data.premiumCancelledDate || "",
+                    playExpiryTime: data.playExpiryTime || "",
+                    trialActivationDate: data.trialActivationDate && typeof data.trialActivationDate.toDate === "function"
+                        ? data.trialActivationDate.toDate().toISOString()
+                        : (data.trialActivationDate || "")
                 };
             });
 
@@ -658,6 +681,59 @@ exports.adminApi = onRequest({
             });
         }
 
+        // 4b. POST /api/admin/users/premium  { uid, action: "grant" | "revoke", planTier, reason }
+        // Complimentary Premium for support cases. Paid subscriptions are left to their store.
+        if (path.endsWith("/users/premium")) {
+            if (req.method !== "POST") return res.status(405).json({ error: "Method Not Allowed" });
+            const { uid, action, planTier, reason } = req.body || {};
+            if (!uid || typeof uid !== "string") return res.status(400).json({ error: "uid is required." });
+            if (action !== "grant" && action !== "revoke") return res.status(400).json({ error: "action must be 'grant' or 'revoke'." });
+
+            const userRef = db.collection("users").doc(uid);
+            const snap = await userRef.get();
+            if (!snap.exists) return res.status(404).json({ error: "User not found." });
+            const current = snap.data();
+            const hasPaidSub = current.isPremium === true &&
+                (current.paymentProvider === "google_play" || current.paymentProvider === "razorpay" ||
+                 (!current.paymentProvider && (current.playPurchaseToken || current.razorpaySubscriptionId)));
+
+            const nowIso = new Date().toISOString();
+            let update;
+            if (action === "grant") {
+                if (hasPaidSub) return res.status(409).json({ error: "This user already has a paid subscription." });
+                update = {
+                    isPremium: true,
+                    premiumPlanTier: planTier === "monthly" ? "monthly" : "yearly",
+                    subscriptionStatus: "active",
+                    paymentProvider: "manual",
+                    premiumActivationDate: nowIso,
+                    cancelAtCycleEnd: false
+                };
+            } else {
+                if (hasPaidSub) {
+                    return res.status(409).json({ error: "This is a paid subscription. Cancel or refund it in Google Play / Razorpay instead." });
+                }
+                update = {
+                    isPremium: false,
+                    premiumPlanTier: "",
+                    subscriptionStatus: "revoked",
+                    premiumCancelledDate: nowIso,
+                    cancelAtCycleEnd: false
+                };
+            }
+            await userRef.set(update, { merge: true });
+            await db.collection("admin_audit").add({
+                action: action === "grant" ? "grant_premium" : "revoke_premium",
+                targetUid: uid,
+                targetEmail: current.email || "",
+                planTier: update.premiumPlanTier || null,
+                reason: typeof reason === "string" ? reason.slice(0, 300) : "",
+                by: adminUser.email || adminUser.uid,
+                at: nowIso
+            });
+            return res.status(200).json({ success: true, user: { uid, ...update } });
+        }
+
         // 5. POST /api/admin/notifications/estimate
         if (path.endsWith("/notifications/estimate")) {
             const estimate = await estimateNotificationRecipients(req.body);
@@ -684,13 +760,33 @@ exports.adminApi = onRequest({
             return res.status(200).json({ success: true, notification: record });
         }
 
+        // 6b. POST /api/admin/notifications/cancel  { id }  (only while still scheduled)
+        if (path.endsWith("/notifications/cancel")) {
+            const { id } = req.body || {};
+            if (!id) return res.status(400).json({ error: "id is required." });
+            const ref = db.collection("notifications_history").doc(id);
+            const result = await db.runTransaction(async (tx) => {
+                const snap = await tx.get(ref);
+                if (!snap.exists) return { status: 404, error: "Notification not found." };
+                if (snap.data().status !== "scheduled") return { status: 409, error: "Only scheduled notifications can be cancelled." };
+                tx.update(ref, { status: "cancelled", cancelledBy: adminUser.email || adminUser.uid, cancelledAt: new Date().toISOString() });
+                return { status: 200 };
+            });
+            if (result.status !== 200) return res.status(result.status).json({ error: result.error });
+            return res.status(200).json({ success: true });
+        }
+
         // 7. GET /api/admin/notifications/history
         if (path.endsWith("/notifications/history")) {
-            const historySnap = await db.collection("notifications_history")
-                .orderBy("sentAt", "desc")
-                .limit(50)
-                .get();
-            const history = historySnap.docs.map(d => ({ id: d.id, ...d.data() }));
+            // Sent items (sentAt set) plus anything still waiting, which has no sentAt yet.
+            const [sentSnap, pendingSnap] = await Promise.all([
+                db.collection("notifications_history").orderBy("sentAt", "desc").limit(50).get(),
+                db.collection("notifications_history").where("status", "in", ["scheduled", "sending"]).get()
+            ]);
+            const byId = new Map();
+            [...pendingSnap.docs, ...sentSnap.docs].forEach(d => byId.set(d.id, { id: d.id, ...d.data() }));
+            const when = (h) => new Date(h.sentAt || h.scheduledFor || h.createdAt || 0).getTime();
+            const history = [...byId.values()].sort((a, b) => when(b) - when(a));
             return res.status(200).json({ history });
         }
 
@@ -735,7 +831,8 @@ exports.adminApi = onRequest({
         console.error("Admin API Error:", err);
         const status = err.statusCode || 500;
         return res.status(status).json({
-            error: status < 500 ? err.message : "Internal server error."
+            // Errors we raised on purpose (statusCode set) carry a safe, useful message.
+            error: err.statusCode ? err.message : "Internal server error."
         });
     }
 });

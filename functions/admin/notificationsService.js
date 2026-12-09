@@ -1,8 +1,14 @@
 const admin = require("firebase-admin");
 
+// FCM error codes that mean the token will never work again (app uninstalled, token rotated).
+const DEAD_TOKEN_CODES = new Set([
+  "messaging/registration-token-not-registered",
+  "messaging/invalid-registration-token"
+]);
+
 /**
  * Calculates matching recipients for a given audience filter.
- * 
+ *
  * @param {{
  *   audience: 'all' | 'premium' | 'free' | 'specific' | 'version',
  *   targetUserId?: string,
@@ -14,30 +20,33 @@ async function getMatchingUsers(filter) {
   const db = admin.firestore();
   const usersRef = db.collection("users");
 
-  if (filter.audience === "specific" && filter.targetUserId) {
-    const doc = await usersRef.doc(filter.targetUserId).get();
+  if (filter.audience === "specific") {
+    const target = (filter.targetUserId || "").trim();
+    if (!target) return [];
+    const doc = await usersRef.doc(target).get();
     if (doc.exists) {
       return [{ uid: doc.id, ...doc.data() }];
     }
-    // Try finding by email
-    const byEmail = await usersRef.where("email", "==", filter.targetUserId).limit(1).get();
+    const byEmail = await usersRef.where("email", "==", target.toLowerCase()).limit(1).get();
     if (!byEmail.empty) {
       return [{ uid: byEmail.docs[0].id, ...byEmail.docs[0].data() }];
     }
     return [];
   }
 
-  let query = usersRef;
   if (filter.audience === "premium") {
-    query = query.where("isPremium", "==", true);
-  } else if (filter.audience === "free") {
-    query = query.where("isPremium", "==", false);
+    const snap = await usersRef.where("isPremium", "==", true).get();
+    return snap.docs.map(d => ({ uid: d.id, ...d.data() }));
   }
 
-  const snapshot = await query.get();
+  // "free" must include accounts that never had an isPremium field (all new sign-ups),
+  // so filter in code instead of querying isPremium == false.
+  const snapshot = await usersRef.get();
   let users = snapshot.docs.map(d => ({ uid: d.id, ...d.data() }));
 
-  if (filter.audience === "version" && filter.versionFilter) {
+  if (filter.audience === "free") {
+    users = users.filter(u => u.isPremium !== true);
+  } else if (filter.audience === "version" && filter.versionFilter) {
     users = users.filter(u => u.appVersion === filter.versionFilter);
   }
 
@@ -58,7 +67,120 @@ async function estimateNotificationRecipients(filter) {
 }
 
 /**
- * Sends notifications via FCM multicast and appends to in-app systemAlertLogs.
+ * Delivers one notification now: FCM push + in-app alert, and removes dead push tokens.
+ * Returns delivery figures to store on the history record.
+ */
+async function deliverNotification({ title, body, imageUrl, deepLink, audience, targetUserId, versionFilter }) {
+  const db = admin.firestore();
+  const users = await getMatchingUsers({ audience, targetUserId, versionFilter });
+  const recipients = users.filter(u => !!u.fcmToken);
+
+  let deliveredPushCount = 0;
+  const pushErrors = [];
+  const deadTokenUids = [];
+
+  if (recipients.length > 0) {
+    const messaging = admin.messaging();
+    const BATCH_SIZE = 500;
+    for (let i = 0; i < recipients.length; i += BATCH_SIZE) {
+      const batchUsers = recipients.slice(i, i + BATCH_SIZE);
+      const message = {
+        tokens: batchUsers.map(u => u.fcmToken),
+        notification: {
+          title,
+          body,
+          ...(imageUrl ? { imageUrl } : {})
+        },
+        data: {
+          screen: deepLink || ""
+        },
+        android: {
+          priority: "high",
+          notification: {
+            channelId: "planner_announcements",
+            sound: "default"
+          }
+        }
+      };
+
+      try {
+        const response = await messaging.sendEachForMulticast(message);
+        deliveredPushCount += response.successCount;
+        response.responses.forEach((resp, idx) => {
+          if (resp.success) return;
+          const code = resp.error?.code || "";
+          if (DEAD_TOKEN_CODES.has(code)) {
+            deadTokenUids.push(batchUsers[idx].uid);
+          } else {
+            pushErrors.push(resp.error?.message || "Unknown FCM error");
+          }
+        });
+      } catch (fcmErr) {
+        console.error("FCM batch send error:", fcmErr);
+        pushErrors.push(fcmErr.message);
+      }
+    }
+  }
+
+  // Remove tokens that can never receive pushes again so future sends stay clean.
+  if (deadTokenUids.length > 0) {
+    try {
+      for (let i = 0; i < deadTokenUids.length; i += 400) {
+        const batch = db.batch();
+        deadTokenUids.slice(i, i + 400).forEach(uid => {
+          batch.update(db.collection("users").doc(uid), {
+            fcmToken: admin.firestore.FieldValue.delete(),
+            fcmTokenInvalidatedAt: new Date().toISOString()
+          });
+        });
+        await batch.commit();
+      }
+    } catch (cleanupErr) {
+      console.warn("Could not clean up dead FCM tokens:", cleanupErr.message);
+    }
+  }
+
+  // In-app alert for every recipient (also covers users without push).
+  const inAppAlert = {
+    id: "admin-alert-" + Date.now(),
+    text: `📢 ${title}: ${body}`,
+    // Short display time kept for app versions that show this field as-is (<= 1.0.8);
+    // newer versions format sentAt in the device time zone instead.
+    timestamp: new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }),
+    deepLink: deepLink || "",
+    sentAt: new Date().toISOString()
+  };
+
+  let inAppDelivered = 0;
+  try {
+    for (let i = 0; i < users.length; i += 400) {
+      const slice = users.slice(i, i + 400);
+      const batch = db.batch();
+      slice.forEach(u => {
+        batch.update(db.collection("users").doc(u.uid), {
+          systemAlertLogs: admin.firestore.FieldValue.arrayUnion(inAppAlert)
+        });
+      });
+      await batch.commit();
+      inAppDelivered += slice.length;
+    }
+  } catch (alertErr) {
+    console.warn("Could not write inAppAlert to user documents:", alertErr.message);
+    pushErrors.push("In-app alert write failed: " + alertErr.message);
+  }
+
+  return {
+    totalTargeted: users.length,
+    fcmTokensCount: recipients.length,
+    deliveredCount: deliveredPushCount,
+    inAppDelivered,
+    deadTokensRemoved: deadTokenUids.length,
+    errorSummary: pushErrors.length > 0 ? [...new Set(pushErrors)].slice(0, 3).join("; ") : null
+  };
+}
+
+/**
+ * Sends a notification now, or stores it to be sent later when scheduledFor is in the future.
  */
 async function sendAdminNotification({
   title,
@@ -73,15 +195,15 @@ async function sendAdminNotification({
 }) {
   const db = admin.firestore();
 
-  // Basic rate limiting: ensure at least 30 seconds since last notification broadcast
+  // Basic rate limiting: at least 30 seconds between notifications
   const lastHistorySnap = await db.collection("notifications_history")
-    .orderBy("sentAt", "desc")
+    .orderBy("createdAt", "desc")
     .limit(1)
     .get();
 
   if (!lastHistorySnap.empty) {
-    const lastSentAt = new Date(lastHistorySnap.docs[0].data().sentAt).getTime();
-    const diffSeconds = (Date.now() - lastSentAt) / 1000;
+    const lastCreatedAt = new Date(lastHistorySnap.docs[0].data().createdAt).getTime();
+    const diffSeconds = (Date.now() - lastCreatedAt) / 1000;
     if (diffSeconds < 30) {
       const waitTime = Math.ceil(30 - diffSeconds);
       const rateError = new Error(`Rate limit: Please wait ${waitTime} seconds before sending another notification.`);
@@ -90,86 +212,20 @@ async function sendAdminNotification({
     }
   }
 
-  const users = await getMatchingUsers({ audience, targetUserId, versionFilter });
-  const fcmTokens = users.map(u => u.fcmToken).filter(Boolean);
-
-  let deliveredPushCount = 0;
-  let pushErrors = [];
-
-  // 1. Send native push notification via Firebase Cloud Messaging if any tokens exist
-  if (fcmTokens.length > 0) {
-    const messaging = admin.messaging();
-    // Multicast sends up to 500 tokens per batch
-    const BATCH_SIZE = 500;
-    for (let i = 0; i < fcmTokens.length; i += BATCH_SIZE) {
-      const tokenBatch = fcmTokens.slice(i, i + BATCH_SIZE);
-      const message = {
-        tokens: tokenBatch,
-        notification: {
-          title: title,
-          body: body,
-          ...(imageUrl ? { imageUrl } : {})
-        },
-        data: {
-          screen: deepLink || "",
-          click_action: "FLUTTER_NOTIFICATION_CLICK"
-        },
-        android: {
-          priority: "high",
-          notification: {
-            channelId: "planner_announcements",
-            sound: "default",
-            clickAction: deepLink || "OPEN_APP"
-          }
-        }
-      };
-
-      try {
-        const response = await messaging.sendEachForMulticast(message);
-        deliveredPushCount += response.successCount;
-        if (response.failureCount > 0) {
-          response.responses.forEach((resp) => {
-            if (!resp.success) {
-              pushErrors.push(resp.error?.message || "Unknown FCM error");
-            }
-          });
-        }
-      } catch (fcmErr) {
-        console.error("FCM batch send error:", fcmErr);
-        pushErrors.push(fcmErr.message);
-      }
+  let scheduledDate = null;
+  if (scheduledFor) {
+    scheduledDate = new Date(scheduledFor);
+    if (isNaN(scheduledDate.getTime())) {
+      const err = new Error("Invalid scheduled time.");
+      err.statusCode = 400;
+      throw err;
     }
   }
+  const isFuture = scheduledDate && scheduledDate.getTime() > Date.now() + 60 * 1000;
 
-  // 2. Also append in-app systemAlertLogs to each recipient's user document
-  const inAppAlert = {
-    id: "admin-alert-" + Date.now(),
-    text: `📢 ${title}: ${body}`,
-    timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-    deepLink: deepLink || "",
-    sentAt: new Date().toISOString()
-  };
-
-  try {
-    const batchSize = 400;
-    for (let i = 0; i < users.length; i += batchSize) {
-      const slice = users.slice(i, i + batchSize);
-      const batch = db.batch();
-      slice.forEach(u => {
-        const ref = db.collection("users").doc(u.uid);
-        batch.update(ref, {
-          systemAlertLogs: admin.firestore.FieldValue.arrayUnion(inAppAlert)
-        });
-      });
-      await batch.commit();
-    }
-  } catch (alertErr) {
-    console.warn("Could not write inAppAlert to user documents:", alertErr.message);
-  }
-
-  // 3. Record history in `notifications_history` collection
+  const nowIso = new Date().toISOString();
   const historyRef = db.collection("notifications_history").doc();
-  const historyRecord = {
+  const baseRecord = {
     id: historyRef.id,
     title,
     body,
@@ -178,24 +234,61 @@ async function sendAdminNotification({
     audience,
     targetUserId: targetUserId || null,
     versionFilter: versionFilter || null,
-    scheduledFor: scheduledFor || null,
-    sentAt: new Date().toISOString(),
+    scheduledFor: isFuture ? scheduledDate.toISOString() : null,
+    createdAt: nowIso,
     sentBy: adminUserEmail || "Admin",
-    totalTargeted: users.length,
-    fcmTokensCount: fcmTokens.length,
-    deliveredCount: deliveredPushCount,
-    openedCount: 0,
-    status: scheduledFor ? "scheduled" : "delivered",
-    errorSummary: pushErrors.length > 0 ? pushErrors.slice(0, 3).join("; ") : null
+    openedCount: 0
   };
 
-  await historyRef.set(historyRecord);
+  if (isFuture) {
+    const record = { ...baseRecord, status: "scheduled", sentAt: null };
+    await historyRef.set(record);
+    return record;
+  }
 
-  return historyRecord;
+  const delivery = await deliverNotification(baseRecord);
+  const record = { ...baseRecord, ...delivery, status: "delivered", sentAt: new Date().toISOString() };
+  await historyRef.set(record);
+  return record;
+}
+
+/**
+ * Sends scheduled notifications whose time has come. Called by a scheduled Cloud Function.
+ * Each record is claimed in a transaction first, so overlapping runs never send twice.
+ */
+async function processScheduledNotifications() {
+  const db = admin.firestore();
+  const snap = await db.collection("notifications_history").where("status", "==", "scheduled").get();
+  const now = Date.now();
+  let sent = 0;
+
+  for (const docSnap of snap.docs) {
+    const data = docSnap.data();
+    if (!data.scheduledFor || new Date(data.scheduledFor).getTime() > now) continue;
+
+    const claimed = await db.runTransaction(async (tx) => {
+      const fresh = await tx.get(docSnap.ref);
+      if (!fresh.exists || fresh.data().status !== "scheduled") return false;
+      tx.update(docSnap.ref, { status: "sending", sendingStartedAt: new Date().toISOString() });
+      return true;
+    });
+    if (!claimed) continue;
+
+    try {
+      const delivery = await deliverNotification(data);
+      await docSnap.ref.update({ ...delivery, status: "delivered", sentAt: new Date().toISOString() });
+      sent++;
+    } catch (err) {
+      console.error(`Scheduled notification ${docSnap.id} failed:`, err);
+      await docSnap.ref.update({ status: "failed", errorSummary: err.message });
+    }
+  }
+  return { sent };
 }
 
 module.exports = {
   getMatchingUsers,
   estimateNotificationRecipients,
-  sendAdminNotification
+  sendAdminNotification,
+  processScheduledNotifications
 };

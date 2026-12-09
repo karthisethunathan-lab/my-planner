@@ -1,7 +1,23 @@
 import React from 'react';
 import { collection, addDoc } from 'firebase/firestore';
 import { Capacitor } from '@capacitor/core';
+import { App } from '@capacitor/app';
 import { db, auth } from '../firebase';
+import { ADMIN_CONFIG } from '../admin/adminConfig';
+
+// Real installed version on Android (cached); the web build reports the config version.
+let nativeVersionPromise = null;
+function getAppVersion() {
+  if (!Capacitor.isNativePlatform()) {
+    return Promise.resolve({ appVersion: ADMIN_CONFIG.appVersion, appBuildCode: ADMIN_CONFIG.appBuildCode });
+  }
+  if (!nativeVersionPromise) {
+    nativeVersionPromise = App.getInfo()
+      .then(info => ({ appVersion: info.version || ADMIN_CONFIG.appVersion, appBuildCode: parseInt(info.build, 10) || ADMIN_CONFIG.appBuildCode }))
+      .catch(() => ({ appVersion: ADMIN_CONFIG.appVersion, appBuildCode: ADMIN_CONFIG.appBuildCode }));
+  }
+  return nativeVersionPromise;
+}
 
 let currentUserRef = null;
 const recentErrorSignatures = new Set();
@@ -76,8 +92,7 @@ export async function reportCrash({ message, stack, source, lineno, colno, type 
       colno: colno || null,
       type,
       platform,
-      appVersion: '1.0.7',
-      appBuildCode: 8,
+      ...(await getAppVersion()),
       url: window.location.href,
       userAgent: navigator.userAgent,
       userId: user?.uid || 'anonymous',

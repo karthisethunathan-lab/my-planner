@@ -26,13 +26,49 @@ export default function UsersView({ summary = {} }) {
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, totalUsers: 0 });
   const [selectedUser, setSelectedUser] = useState(null);
   const [exporting, setExporting] = useState(false);
+  const [listError, setListError] = useState('');
+  // Search runs on the server over every user, so wait for typing to pause.
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [premiumBusy, setPremiumBusy] = useState(false);
+  const [premiumMessage, setPremiumMessage] = useState({ text: '', type: '' });
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search.trim()), 350);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  const isPaidSubscription = (u) => u?.isPremium && (u.paymentProvider === 'google_play' || u.paymentProvider === 'razorpay');
+
+  const handlePremiumAction = async (action) => {
+    if (!selectedUser) return;
+    const who = selectedUser.email || selectedUser.uid;
+    const prompt = action === 'grant'
+      ? `Give ${who} complimentary Premium (yearly)? Optional reason for the audit log:`
+      : `Remove complimentary Premium from ${who}? Optional reason for the audit log:`;
+    const reason = window.prompt(prompt, '');
+    if (reason === null) return;
+    setPremiumBusy(true);
+    setPremiumMessage({ text: '', type: '' });
+    try {
+      const res = await adminApi.setUserPremium(selectedUser.uid, action, { planTier: 'yearly', reason });
+      const updated = { ...selectedUser, ...res.user };
+      setSelectedUser(updated);
+      setUsers(prev => prev.map(u => (u.uid === updated.uid ? { ...u, ...res.user } : u)));
+      setPremiumMessage({ text: action === 'grant' ? 'Premium granted.' : 'Premium removed.', type: 'success' });
+    } catch (err) {
+      setPremiumMessage({ text: err.message, type: 'error' });
+    } finally {
+      setPremiumBusy(false);
+    }
+  };
 
   const fetchUsers = async () => {
     setLoading(true);
+    setListError('');
     try {
       const res = await adminApi.getUsers({
         tab,
-        search,
+        search: debouncedSearch,
         sortBy,
         sortDir,
         page,
@@ -44,6 +80,7 @@ export default function UsersView({ summary = {} }) {
       }
     } catch (err) {
       console.error('Error fetching users:', err);
+      setListError(err.message || 'Could not load users.');
     } finally {
       setLoading(false);
     }
@@ -51,7 +88,7 @@ export default function UsersView({ summary = {} }) {
 
   useEffect(() => {
     fetchUsers();
-  }, [tab, search, sortBy, sortDir, page]);
+  }, [tab, debouncedSearch, sortBy, sortDir, page]);
 
   const handleSort = (field) => {
     if (sortBy === field) {
@@ -222,7 +259,7 @@ export default function UsersView({ summary = {} }) {
               onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             />
             {search && (
-              <button className="clear-search" onClick={() => setSearch('')}>✕</button>
+              <button className="clear-search" onClick={() => { setSearch(''); setPage(1); }}>✕</button>
             )}
           </div>
 
@@ -276,6 +313,13 @@ export default function UsersView({ summary = {} }) {
                     <div style={{ color: 'var(--admin-text-muted)', fontSize: 13 }}>Loading user records...</div>
                   </td>
                 </tr>
+              ) : listError ? (
+                <tr>
+                  <td colSpan="8" style={{ textAlign: "center", padding: "40px" }}>
+                    <span className="text-warning">{listError}</span>{" "}
+                    <button className="link-button" onClick={fetchUsers}>Retry</button>
+                  </td>
+                </tr>
               ) : users.length === 0 ? (
                 <tr>
                   <td colSpan="8" style={{ textAlign: 'center', padding: '40px', color: 'var(--admin-text-muted)' }}>
@@ -321,7 +365,7 @@ export default function UsersView({ summary = {} }) {
                       {u.lastActive ? new Date(u.lastActive).toLocaleDateString() : 'Never'}
                     </td>
                     <td>
-                      <span className="version-pill">v{u.appVersion || '1.0.4'}</span>
+                      <span className="version-pill">{u.appVersion ? `v${u.appVersion}` : '—'}</span>
                     </td>
                     <td>
                       <span className="platform-tag">
@@ -365,11 +409,11 @@ export default function UsersView({ summary = {} }) {
 
       {/* Slide-out User Detail Panel */}
       {selectedUser && (
-        <div className="user-detail-overlay" onClick={() => setSelectedUser(null)}>
+        <div className="user-detail-overlay" onClick={() => { setSelectedUser(null); setPremiumMessage({ text: '', type: '' }); }}>
           <div className="user-detail-drawer" onClick={(e) => e.stopPropagation()}>
             <div className="drawer-header">
               <h3>User Profile</h3>
-              <button className="close-drawer" onClick={() => setSelectedUser(null)}>✕</button>
+              <button className="close-drawer" onClick={() => { setSelectedUser(null); setPremiumMessage({ text: '', type: '' }); }}>✕</button>
             </div>
 
             <div className="drawer-body">
@@ -414,11 +458,11 @@ export default function UsersView({ summary = {} }) {
                 </div>
                 <div className="drawer-field">
                   <span className="field-label">Installed App Version</span>
-                  <span className="field-value">v{selectedUser.appVersion || '1.0.4'} (Build {selectedUser.appBuildCode || 5})</span>
+                  <span className="field-value">{selectedUser.appVersion ? `v${selectedUser.appVersion}${selectedUser.appBuildCode ? ` (Build ${selectedUser.appBuildCode})` : ''}` : 'Unknown'}</span>
                 </div>
                 <div className="drawer-field">
                   <span className="field-label">Platform</span>
-                  <span className="field-value">{selectedUser.platform || 'android'}</span>
+                  <span className="field-value">{selectedUser.platform || 'Unknown'}</span>
                 </div>
                 <div className="drawer-field">
                   <span className="field-label">Push Notification Delivery</span>
@@ -436,13 +480,55 @@ export default function UsersView({ summary = {} }) {
                   <>
                     <div className="drawer-field">
                       <span className="field-label">Plan Tier</span>
-                      <span className="field-value text-gold">{selectedUser.premiumPlanTier || 'Yearly'}</span>
+                      <span className="field-value text-gold">{selectedUser.premiumPlanTier || 'Unspecified'}</span>
                     </div>
                     <div className="drawer-field">
                       <span className="field-label">Subscription Status</span>
-                      <span className="field-value">{selectedUser.subscriptionStatus || 'Active'}</span>
+                      <span className="field-value">
+                        {selectedUser.subscriptionStatus || 'Active'}
+                        {selectedUser.cancelAtCycleEnd ? ' · ends at renewal' : ''}
+                      </span>
                     </div>
+                    <div className="drawer-field">
+                      <span className="field-label">Paid Through</span>
+                      <span className="field-value">
+                        {{ google_play: 'Google Play', razorpay: 'Razorpay (web)', manual: 'Complimentary (admin)' }[selectedUser.paymentProvider] || 'Unknown'}
+                      </span>
+                    </div>
+                    {selectedUser.playExpiryTime && (
+                      <div className="drawer-field">
+                        <span className="field-label">Play Renews / Expires</span>
+                        <span className="field-value">{new Date(selectedUser.playExpiryTime).toLocaleString()}</span>
+                      </div>
+                    )}
                   </>
+                )}
+                {!selectedUser.isPremium && selectedUser.trialActivationDate && (
+                  <div className="drawer-field">
+                    <span className="field-label">Trial Started</span>
+                    <span className="field-value">{new Date(selectedUser.trialActivationDate).toLocaleString()}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="drawer-actions">
+                <div className="field-label" style={{ marginBottom: 8 }}>Premium access</div>
+                {isPaidSubscription(selectedUser) ? (
+                  <p className="drawer-note">
+                    This is a paid {selectedUser.paymentProvider === 'google_play' ? 'Google Play' : 'Razorpay'} subscription.
+                    Refunds and cancellations are done in {selectedUser.paymentProvider === 'google_play' ? 'Play Console → Order management' : 'the Razorpay dashboard'}.
+                  </p>
+                ) : selectedUser.isPremium ? (
+                  <button className="admin-btn admin-btn-secondary" disabled={premiumBusy} onClick={() => handlePremiumAction('revoke')}>
+                    {premiumBusy ? 'Working…' : 'Remove complimentary Premium'}
+                  </button>
+                ) : (
+                  <button className="admin-btn admin-btn-primary" disabled={premiumBusy} onClick={() => handlePremiumAction('grant')}>
+                    <IconCrown width={14} height={14} /> {premiumBusy ? 'Working…' : 'Grant complimentary Premium'}
+                  </button>
+                )}
+                {premiumMessage.text && (
+                  <p className={`drawer-note ${premiumMessage.type === 'error' ? 'text-warning' : 'positive'}`} role="status">{premiumMessage.text}</p>
                 )}
               </div>
             </div>

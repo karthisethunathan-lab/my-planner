@@ -37,6 +37,25 @@ async function getDashboardAnalytics(daysRange = 30) {
   let wau = 0;
   let mau = 0;
 
+  // Subscription breakdown
+  const TRIAL_MS = 3 * 24 * 60 * 60 * 1000;
+  const subscriptions = {
+    byPlan: { monthly: 0, yearly: 0, other: 0 },
+    byProvider: { google_play: 0, razorpay: 0, manual: 0, other: 0 },
+    activeTrials: 0,
+    cancelledInRange: 0,
+    newPremiumInRange: 0,
+    cancelAtPeriodEnd: 0
+  };
+  const rangeStart = new Date(now.getTime() - daysRange * 24 * 60 * 60 * 1000);
+  const toDate = (v) => {
+    if (!v) return null;
+    if (typeof v.toDate === "function") return v.toDate();
+    if (typeof v === "object" && typeof v._seconds === "number") return new Date(v._seconds * 1000);
+    const d = new Date(v);
+    return isNaN(d.getTime()) ? null : d;
+  };
+
   // Buckets for time-series charts
   const signupsByDate = {};
   const conversionsByDate = {};
@@ -53,6 +72,15 @@ async function getDashboardAnalytics(daysRange = 30) {
     // 1. Premium status
     if (u.isPremium === true) {
       premiumUsers++;
+      const plan = (u.premiumPlanTier || "").toLowerCase();
+      if (plan === "monthly" || plan === "yearly") subscriptions.byPlan[plan]++;
+      else subscriptions.byPlan.other++;
+      const provider = u.paymentProvider || (u.playPurchaseToken ? "google_play" : (u.razorpaySubscriptionId ? "razorpay" : "other"));
+      if (subscriptions.byProvider[provider] !== undefined) subscriptions.byProvider[provider]++;
+      else subscriptions.byProvider.other++;
+      if (u.cancelAtCycleEnd === true) subscriptions.cancelAtPeriodEnd++;
+      const activated = toDate(u.premiumActivationDate);
+      if (activated && activated >= rangeStart) subscriptions.newPremiumInRange++;
       if (u.premiumActivationDate) {
         const convDate = u.premiumActivationDate.split("T")[0];
         if (conversionsByDate[convDate] !== undefined) {
@@ -61,7 +89,12 @@ async function getDashboardAnalytics(daysRange = 30) {
       }
     } else {
       freeUsers++;
+      const trialStart = toDate(u.trialActivationDate);
+      const elapsed = trialStart ? now.getTime() - trialStart.getTime() : null;
+      if (elapsed !== null && elapsed > -5 * 60 * 1000 && elapsed < TRIAL_MS) subscriptions.activeTrials++;
     }
+    const cancelled = toDate(u.premiumCancelledDate);
+    if (cancelled && cancelled >= rangeStart) subscriptions.cancelledInRange++;
 
     // 2. Signups by date
     const signupTimeStr = u.firstSignUpDate || u.createdAt;
@@ -130,14 +163,33 @@ async function getDashboardAnalytics(daysRange = 30) {
   let playTrends = [];
   try {
     const playDoc = await db.collection("play_stats").doc("latest").get();
-    if (playDoc.exists && playDoc.data().trends) {
-      playTrends = playDoc.data().trends;
+    if (playDoc.exists) {
+      playTrends = playDoc.data().vitals?.daily || [];
     }
   } catch (err) {
     console.warn("Could not load play_stats trends:", err.message);
   }
 
+  // "Needs attention" counters
+  const attention = { unansweredReviews: 0, errorsLast7Days: 0, unresolvedErrors: 0, billingErrorsLast7Days: 0 };
+  try {
+    const sevenDaysIso = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const recentCrashes = await db.collection("app_crashes").where("timestamp", ">=", sevenDaysIso).get();
+    recentCrashes.forEach(d => {
+      const c = d.data();
+      attention.errorsLast7Days++;
+      if (c.status !== "resolved") attention.unresolvedErrors++;
+      if (c.type === "billing_error") attention.billingErrorsLast7Days++;
+    });
+    const reviewsSnap = await db.collection("reviews").get();
+    reviewsSnap.forEach(d => { const r = d.data(); if (!r.reply || !r.reply.text) attention.unansweredReviews++; });
+  } catch (err) {
+    console.warn("Could not compute attention counters:", err.message);
+  }
+
   return {
+    attention,
+    subscriptions,
     summary: {
       totalUsers,
       premiumUsers,

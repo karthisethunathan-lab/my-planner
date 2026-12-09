@@ -49,6 +49,17 @@ export default function NotificationsView() {
     loadHistory();
   }, []);
 
+  const handleCancelScheduled = async (item) => {
+    if (!window.confirm(`Cancel the scheduled notification "${item.title}"?`)) return;
+    try {
+      await adminApi.cancelScheduledNotification(item.id);
+      setToastMessage({ text: 'Scheduled notification cancelled.', type: 'success' });
+    } catch (err) {
+      setToastMessage({ text: `Could not cancel: ${err.message}`, type: 'error' });
+    }
+    loadHistory();
+  };
+
   const handleOpenConfirm = async (e) => {
     e.preventDefault();
     if (!title.trim() || !body.trim()) {
@@ -85,7 +96,8 @@ export default function NotificationsView() {
         audience,
         targetUserId: targetUserId.trim() || null,
         versionFilter: versionFilter.trim() || null,
-        scheduledFor: isScheduled ? scheduledFor : null
+        // datetime-local has no time zone; convert using this browser's zone before sending.
+        scheduledFor: isScheduled && scheduledFor ? new Date(scheduledFor).toISOString() : null
       });
 
       setToastMessage({
@@ -107,6 +119,8 @@ export default function NotificationsView() {
     } catch (err) {
       setToastMessage({ text: `Failed to send: ${err.message}`, type: 'error' });
       setShowConfirmModal(false);
+      // The server may have stored it even if the response was lost; show the real state.
+      loadHistory();
     } finally {
       setSending(false);
     }
@@ -360,25 +374,30 @@ export default function NotificationsView() {
                 <th>Delivered</th>
                 <th>Status</th>
                 <th>Sent By</th>
+                <th></th>
               </tr>
             </thead>
             <tbody>
               {loadingHistory ? (
                 <tr>
-                  <td colSpan="6" style={{ textAlign: 'center', padding: '30px', color: 'var(--admin-text-muted)' }}>
+                  <td colSpan="7" style={{ textAlign: 'center', padding: '30px', color: 'var(--admin-text-muted)' }}>
                     Loading history records...
                   </td>
                 </tr>
               ) : history.length === 0 ? (
                 <tr>
-                  <td colSpan="6" style={{ textAlign: 'center', padding: '30px', color: 'var(--admin-text-muted)' }}>
+                  <td colSpan="7" style={{ textAlign: 'center', padding: '30px', color: 'var(--admin-text-muted)' }}>
                     No notifications sent yet.
                   </td>
                 </tr>
               ) : (
                 history.map((item) => (
                   <tr key={item.id}>
-                    <td>{new Date(item.sentAt).toLocaleString()}</td>
+                    <td>
+                      {item.status === 'scheduled' && item.scheduledFor
+                        ? <>Scheduled for<br />{new Date(item.scheduledFor).toLocaleString()}</>
+                        : new Date(item.sentAt || item.createdAt).toLocaleString()}
+                    </td>
                     <td>
                       <div>
                         <strong style={{ color: 'var(--admin-text-main)' }}>{item.title}</strong>
@@ -388,14 +407,34 @@ export default function NotificationsView() {
                     <td>
                       <span className="badge-pill badge-free">{item.audience}</span>
                     </td>
-                    <td>{item.deliveredCount ?? item.totalTargeted ?? 0} devices</td>
                     <td>
-                      <span className={`badge-pill ${item.status === 'scheduled' ? 'badge-scheduled' : 'badge-live'}`}>
-                        {item.status === 'scheduled' ? <IconCalendar width={11} height={11} /> : <IconCheck width={11} height={11} />}
-                        {item.status || 'delivered'}
-                      </span>
+                      {item.status === 'scheduled' || item.status === 'sending' || item.status === 'cancelled' ? '—' : (
+                        <span title={item.errorSummary || ''}>
+                          {item.deliveredCount ?? 0} push{item.fcmTokensCount ? ` / ${item.fcmTokensCount}` : ''}
+                          {item.inAppDelivered !== undefined && <><br /><span style={{ fontSize: 11, color: 'var(--admin-text-muted)' }}>{item.inAppDelivered} in-app</span></>}
+                          {item.deadTokensRemoved > 0 && <><br /><span style={{ fontSize: 11, color: 'var(--admin-text-muted)' }}>{item.deadTokensRemoved} stale devices removed</span></>}
+                        </span>
+                      )}
+                    </td>
+                    <td>
+                      {(() => {
+                        const st = item.status || 'delivered';
+                        const pending = st === 'scheduled' || st === 'sending';
+                        const bad = st === 'failed' || st === 'cancelled';
+                        return (
+                          <span className={`badge-pill ${pending ? 'badge-scheduled' : bad ? 'badge-outdated' : 'badge-live'}`} title={item.errorSummary || ''}>
+                            {pending ? <IconCalendar width={11} height={11} /> : bad ? null : <IconCheck width={11} height={11} />}
+                            {st}
+                          </span>
+                        );
+                      })()}
                     </td>
                     <td>{item.sentBy || 'Admin'}</td>
+                    <td>
+                      {item.status === 'scheduled' && (
+                        <button className="link-button" onClick={() => handleCancelScheduled(item)}>Cancel</button>
+                      )}
+                    </td>
                   </tr>
                 ))
               )}

@@ -50,151 +50,120 @@ function getPlayAuthClient() {
 }
 
 /**
- * Syncs Play Console stats and saves snapshot to Firestore `play_stats` collection.
+ * Reads the service account credentials object (same sources as getPlayAuthClient).
+ */
+function getPlayCredentials() {
+  const saJson = process.env.PLAY_SERVICE_ACCOUNT_JSON;
+  try {
+    if (saJson) {
+      return saJson.trim().startsWith("{")
+        ? JSON.parse(saJson)
+        : JSON.parse(require("fs").readFileSync(saJson.trim(), "utf-8"));
+    }
+    if (process.env.GOOGLE_APPLICATION_CREDENTIALS) {
+      return JSON.parse(require("fs").readFileSync(process.env.GOOGLE_APPLICATION_CREDENTIALS, "utf-8"));
+    }
+  } catch (err) {
+    console.error("Could not read Play service account credentials:", err.message);
+  }
+  return null;
+}
+
+/**
+ * Builds rating and reply-backlog figures from the permanent `reviews` archive.
+ * (The Play API only returns the last week of reviews, so the archive is the source of truth.)
+ */
+async function getReviewStats(db) {
+  const snap = await db.collection("reviews").get();
+  let ratingSum = 0;
+  let unanswered = 0;
+  snap.forEach(d => {
+    const r = d.data();
+    ratingSum += Number(r.rating) || 0;
+    if (!r.reply || !r.reply.text) unanswered++;
+  });
+  return {
+    totalRatings: snap.size,
+    averageRating: snap.size > 0 ? Number((ratingSum / snap.size).toFixed(2)) : null,
+    unansweredReviews: unanswered
+  };
+}
+
+/**
+ * Syncs real Play Console data and saves a snapshot to `play_stats/latest`:
+ * track versions, review rating/backlog, and Android vitals (crash & ANR rate).
+ * Figures Google does not expose through the API (installs/uninstalls) are left null
+ * rather than filled with placeholder numbers.
  */
 async function syncPlayConsoleStats() {
   const db = admin.firestore();
   const auth = getPlayAuthClient();
+  const credentials = getPlayCredentials();
   const timestamp = new Date().toISOString();
 
-  if (!auth) {
-    console.log("No Play Service Account configured. Recording real database baseline status.");
-    const usersSnap = await db.collection("users").get();
-    const totalUsers = usersSnap.size;
-    let activeUsers = 0;
-    const now = new Date();
-    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  const reviewStats = await getReviewStats(db);
 
-    // Build real trends from users collection
-    const dateBuckets = {};
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
-      const k = d.toISOString().split("T")[0];
-      dateBuckets[k] = 0;
-    }
-
-    usersSnap.forEach(docSnap => {
-      const u = docSnap.data();
-      const lastActive = new Date(u.lastActive || u.createdAt || 0);
-      if (lastActive >= thirtyDaysAgo) activeUsers++;
-
-      const signupDate = (u.firstSignUpDate || u.createdAt || "").split("T")[0];
-      if (dateBuckets[signupDate] !== undefined) {
-        dateBuckets[signupDate]++;
-      }
-    });
-
-    const realTrends = Object.keys(dateBuckets).map(date => ({
-      date,
-      installs: dateBuckets[date] || 0,
-      uninstalls: 0,
-      active: activeUsers,
-      crashes: 0
-    }));
-
-    const baselineStats = {
+  if (!auth || !credentials) {
+    const stats = {
       isConfigured: false,
-      message: "Service Account key configured. Please link 'firebase-adminsdk-fbsvc@my-monthly-planner-ab3ab.iam.gserviceaccount.com' in Play Console > Users and Permissions to enable live Google Play vitals sync.",
+      message: "Play service account is not configured on the server.",
       lastSynced: timestamp,
       packageName: DEFAULT_PACKAGE_NAME,
       overview: {
-        totalInstalls: totalUsers,
-        activeInstalls: activeUsers,
-        uninstalls: 0,
-        averageRating: 0.0,
-        totalRatings: 0,
-        newReviewsCount: 0,
-        crashRatePercent: 0.0,
-        anrRatePercent: 0.0,
-        currentProductionVersion: "1.0.4",
-        currentProductionVersionCode: 5
+        averageRating: reviewStats.averageRating,
+        totalRatings: reviewStats.totalRatings,
+        unansweredReviews: reviewStats.unansweredReviews,
+        newReviewsCount: reviewStats.unansweredReviews,
+        crashRatePercent: null,
+        anrRatePercent: null,
+        currentProductionVersion: null,
+        currentProductionVersionCode: null
       },
-      trends: realTrends
+      vitals: { available: false, daily: [] }
     };
-
-    await db.collection("play_stats").doc("latest").set(baselineStats, { merge: true });
-    return baselineStats;
+    await db.collection("play_stats").doc("latest").set(stats);
+    return stats;
   }
 
-  try {
-    const play = google.androidpublisher({ version: "v3", auth });
-    
-    // Fetch tracks to determine production version
-    let prodVersion = "1.0.4";
-    let prodVersionCode = 5;
-    let editId = null;
-    try {
-      const edit = await play.edits.insert({ packageName: DEFAULT_PACKAGE_NAME });
-      editId = edit.data.id;
-      const tracks = await play.edits.tracks.list({
-        packageName: DEFAULT_PACKAGE_NAME,
-        editId: editId
-      });
-      const prodTrack = (tracks.data.tracks || []).find(t => t.track === "production");
-      if (prodTrack && prodTrack.releases && prodTrack.releases.length > 0) {
-        const latestRelease = prodTrack.releases[0];
-        prodVersion = latestRelease.name || prodVersion;
-        if (latestRelease.versionCodes && latestRelease.versionCodes.length > 0) {
-          prodVersionCode = parseInt(latestRelease.versionCodes[0], 10);
-        }
-      }
-    } catch (trackErr) {
-      console.warn("Could not fetch Play edit tracks:", trackErr.message);
-    } finally {
-      if (editId) {
-        await play.edits.delete({ packageName: DEFAULT_PACKAGE_NAME, editId }).catch(() => {});
-      }
+  const tracksInfo = await getPlayTracks();
+  const prodTrack = (tracksInfo.tracks || []).find(t => t.track === "production" && t.versionCode);
+
+  const { getVitals } = require("./vitalsService");
+  const vitals = await getVitals(credentials, DEFAULT_PACKAGE_NAME);
+
+  const liveStats = {
+    isConfigured: true,
+    lastSynced: timestamp,
+    packageName: DEFAULT_PACKAGE_NAME,
+    overview: {
+      averageRating: reviewStats.averageRating,
+      totalRatings: reviewStats.totalRatings,
+      unansweredReviews: reviewStats.unansweredReviews,
+      newReviewsCount: reviewStats.unansweredReviews,
+      crashRatePercent: vitals.available ? vitals.crashRatePercent : null,
+      anrRatePercent: vitals.available ? vitals.anrRatePercent : null,
+      currentProductionVersion: prodTrack ? prodTrack.versionName : null,
+      currentProductionVersionCode: prodTrack ? Number(prodTrack.versionCode) : null
+    },
+    vitals: {
+      available: vitals.available,
+      error: vitals.error || null,
+      daily: vitals.daily || []
     }
+  };
 
-    // Read existing doc or calculate live metrics
-    const latestDoc = await db.collection("play_stats").doc("latest").get();
-    const existing = latestDoc.exists ? latestDoc.data() : {};
+  // set() without merge so stale placeholder fields from older versions are dropped
+  await db.collection("play_stats").doc("latest").set(liveStats);
+  const todayKey = timestamp.split("T")[0];
+  await db.collection("play_stats").doc(`history_${todayKey}`).set({
+    date: todayKey,
+    ...liveStats.overview,
+    timestamp
+  });
 
-    const usersSnap = await db.collection("users").get();
-    const totalUsers = usersSnap.size;
-    let activeUsers = 0;
-    const now = new Date();
-    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-    usersSnap.forEach(d => {
-      const u = d.data();
-      const lastActive = new Date(u.lastActive || u.createdAt || 0);
-      if (lastActive >= thirtyDaysAgo) activeUsers++;
-    });
-
-    const liveStats = {
-      isConfigured: true,
-      lastSynced: timestamp,
-      packageName: DEFAULT_PACKAGE_NAME,
-      overview: {
-        totalInstalls: existing.overview?.totalInstalls ?? totalUsers,
-        activeInstalls: existing.overview?.activeInstalls ?? activeUsers,
-        uninstalls: existing.overview?.uninstalls ?? 0,
-        averageRating: existing.overview?.averageRating ?? 0.0,
-        totalRatings: existing.overview?.totalRatings ?? 0,
-        newReviewsCount: existing.overview?.newReviewsCount ?? 0,
-        crashRatePercent: existing.overview?.crashRatePercent ?? 0.0,
-        anrRatePercent: existing.overview?.anrRatePercent ?? 0.0,
-        currentProductionVersion: prodVersion,
-        currentProductionVersionCode: prodVersionCode
-      },
-      trends: existing.trends || []
-    };
-
-    await db.collection("play_stats").doc("latest").set(liveStats, { merge: true });
-    // Also save daily historical snapshot
-    const todayKey = timestamp.split("T")[0];
-    await db.collection("play_stats").doc(`history_${todayKey}`).set({
-      date: todayKey,
-      ...liveStats.overview,
-      timestamp
-    });
-
-    return liveStats;
-  } catch (err) {
-    console.error("Error syncing Google Play API:", err);
-    throw err;
-  }
+  return liveStats;
 }
+
 
 /**
  * Fetches recent reviews from Google Play and stores them in Firestore `reviews` collection.
@@ -267,14 +236,10 @@ async function replyToPlayReview(reviewId, replyText) {
   const auth = getPlayAuthClient();
 
   if (!auth) {
-    // If not configured, record reply in Firestore so the dashboard works seamlessly
-    const replyObj = {
-      text: replyText,
-      lastModified: new Date().toISOString(),
-      pendingLiveSync: true
-    };
-    await db.collection("reviews").doc(reviewId).set({ reply: replyObj }, { merge: true });
-    return { success: true, reply: replyObj, note: "Recorded locally (Service Account not yet linked to Play Store)." };
+    // Don't pretend: a reply that never reaches Google Play must not look sent.
+    const err = new Error("Google Play is not connected on the server, so the reply was not sent.");
+    err.statusCode = 503;
+    throw err;
   }
 
   try {
@@ -307,15 +272,7 @@ async function replyToPlayReview(reviewId, replyText) {
 async function getPlayTracks() {
   const auth = getPlayAuthClient();
   if (!auth) {
-    return {
-      configured: false,
-      tracks: [
-        { track: "production", versionName: "1.0.4", versionCode: 5, status: "completed" },
-        { track: "open", versionName: "1.0.4", versionCode: 5, status: "completed" },
-        { track: "closed", versionName: "1.0.4", versionCode: 5, status: "completed" },
-        { track: "internal", versionName: "1.0.4", versionCode: 5, status: "completed" }
-      ]
-    };
+    return { configured: false, tracks: [] };
   }
 
   let editId = null;
@@ -341,13 +298,7 @@ async function getPlayTracks() {
     return { configured: true, tracks: tracksList };
   } catch (err) {
     console.warn("getPlayTracks error:", err.message);
-    return {
-      configured: false,
-      error: err.message,
-      tracks: [
-        { track: "production", versionName: "1.0.4", versionCode: 5, status: "completed" }
-      ]
-    };
+    return { configured: false, error: err.message, tracks: [] };
   } finally {
     if (editId) {
       const play = google.androidpublisher({ version: "v3", auth });
