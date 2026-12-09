@@ -65,7 +65,7 @@
     "notes": "New sidebar menu, About, Privacy Policy, Terms & Help Center pages, redesigned notifications, status bar fix, Google Play resubscribe.",
     "fileName": "app-release.aab",
     "fileSize": "6.51 MB",
-    "playTrack": "internal, alpha",
+    "playTrack": "internal, alpha, production",
     "status": "built",
     "timestamp": "2026-12-09T12:59:42.233Z"
   }
