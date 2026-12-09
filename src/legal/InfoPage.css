@@ -284,6 +284,59 @@
 }
 .info-copyright { text-align: center; color: var(--ip-muted); font-size: 12px; margin-top: 10px; }
 
+/* About */
+.about-app-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  background: var(--ip-surface);
+  border: 1px solid var(--ip-border);
+  border-radius: 20px;
+  padding: 24px 20px;
+  margin-bottom: 14px;
+}
+.about-logo {
+  width: 84px;
+  height: 84px;
+  border-radius: 22px;
+  background: #ffffff;
+  padding: 10px;
+  box-sizing: border-box;
+  object-fit: contain;
+  border: 1px solid var(--ip-border);
+  box-shadow: 0 10px 24px -10px rgba(32, 117, 133, 0.45);
+}
+.about-app-name { margin-top: 12px; font-size: 20px; font-weight: 800; color: var(--ip-text); }
+.about-version { margin-top: 4px; font-size: 13px; color: var(--ip-muted); font-weight: 600; }
+.about-feature-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.about-feature {
+  display: flex;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--ip-accent-soft);
+}
+.about-feature-icon { font-size: 22px; line-height: 1.2; }
+.about-feature-title { font-weight: 700; color: var(--ip-text); font-size: 14px; }
+.about-feature-text { font-size: 13px; line-height: 1.5; margin-top: 2px; }
+.about-links { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+.about-link {
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 13.5px;
+  color: var(--ip-accent);
+  border: 1px solid var(--ip-border);
+  border-radius: 12px;
+  padding: 9px 14px;
+}
+.about-link:hover { border-color: var(--ip-accent); }
+
 @media (max-width: 480px) {
   .info-h1 { font-size: 24px; }
   .info-section { padding: 16px 16px 6px; }

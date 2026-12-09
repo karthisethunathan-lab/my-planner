@@ -55,7 +55,6 @@ const AuthScreen = ({ onContinueAsGuest, initialIsSignUp }) => {
           username: username.trim(),
           dob: dob,
           role: "user",
-          profilePic: "https://api.dicebear.com/7.x/bottts/svg?seed=" + username.trim(),
           createdAt: new Date().toISOString(),
           firstSignUpDate: user.metadata?.creationTime ? new Date(user.metadata.creationTime).toISOString() : new Date().toISOString(),
           signUpMethod: "Email/Password"
@@ -136,7 +135,6 @@ const AuthScreen = ({ onContinueAsGuest, initialIsSignUp }) => {
           username: user.displayName || "Google User",
           dob: "", // DOB not provided by standard Google Auth
           role: "user",
-          profilePic: user.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${user.uid}`,
           createdAt: new Date().toISOString(),
           firstSignUpDate: user.metadata?.creationTime ? new Date(user.metadata.creationTime).toISOString() : new Date().toISOString(),
           signUpMethod: "Google OAuth"

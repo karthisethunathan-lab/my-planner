@@ -142,11 +142,10 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   const [windowWidth, setWindowWidth] = useState(window.innerWidth);
   const [activeMobileDay, setActiveMobileDay] = useState(currentRealDayNum);
 
-  const [userDataProfile, setUserDataProfile] = useState({ username: 'User', dob: '', profilePic: 'https://api.dicebear.com/7.x/bottts/svg?seed=default' });
+  const [userDataProfile, setUserDataProfile] = useState({ username: 'User', dob: '' });
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [editUsername, setEditUsername] = useState('');
   const [editDob, setEditDob] = useState('');
-  const [editProfilePic, setEditProfilePic] = useState('');
   const [profileSaving, setProfileSaving] = useState(false);
 
 
@@ -445,12 +444,10 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       const activeAccountName = pData.username || 'Guest Explorer';
       setUserDataProfile({
         username: activeAccountName,
-        dob: pData.dob || '',
-        profilePic: pData.profilePic || 'https://api.dicebear.com/7.x/bottts/svg?seed=Guest'
+        dob: pData.dob || ''
       });
       setEditUsername(activeAccountName);
       setEditDob(pData.dob || '');
-      setEditProfilePic(pData.profilePic || 'https://api.dicebear.com/7.x/bottts/svg?seed=Guest');
       setSystemAlertLogs([]);
       setDailyTasks(pData.dailyTasks || []);
       setSubscriptionDetails({
@@ -527,12 +524,10 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
 
         setUserDataProfile({
           username: activeAccountName,
-          dob: pData.dob || '',
-          profilePic: pData.profilePic || 'https://api.dicebear.com/7.x/bottts/svg?seed=default'
+          dob: pData.dob || ''
         });
         setEditUsername(activeAccountName);
         setEditDob(pData.dob || '');
-        setEditProfilePic(pData.profilePic || 'https://api.dicebear.com/7.x/bottts/svg?seed=default');
         setSystemAlertLogs(pData.systemAlertLogs || []);
         setAlertsLastSeenAt(pData.alertsLastSeenAt || null);
         setDailyTasks(pData.dailyTasks || []);
@@ -913,12 +908,12 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     e.preventDefault(); setProfileSaving(true);
     try {
       if (isGuest) {
-        saveGuestProfile({ username: editUsername.trim(), dob: editDob, profilePic: editProfilePic });
-        setUserDataProfile({ username: editUsername.trim(), dob: editDob, profilePic: editProfilePic });
+        saveGuestProfile({ username: editUsername.trim(), dob: editDob });
+        setUserDataProfile({ username: editUsername.trim(), dob: editDob });
         setIsProfileModalOpen(false);
       } else {
-        await updateDoc(userProfileRef, { username: editUsername.trim(), dob: editDob, profilePic: editProfilePic });
-        setUserDataProfile({ username: editUsername.trim(), dob: editDob, profilePic: editProfilePic }); setIsProfileModalOpen(false);
+        await updateDoc(userProfileRef, { username: editUsername.trim(), dob: editDob });
+        setUserDataProfile({ username: editUsername.trim(), dob: editDob }); setIsProfileModalOpen(false);
       }
     } catch (err) { console.error(err); }
     setProfileSaving(false);
@@ -2153,7 +2148,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         isOpen={isMenuOpen}
         onClose={() => setIsMenuOpen(false)}
         isDarkMode={isDarkMode}
-        profile={{ name: userDataProfile.username, email: isGuest ? '' : (user?.email || ''), avatar: userDataProfile.profilePic }}
+        profile={{ name: userDataProfile.username, email: isGuest ? '' : (user?.email || '') }}
         isGuest={isGuest}
         isPremium={isPremium}
         level={calculateLevel(xp)}
@@ -2221,7 +2216,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         <div className="profile-modal-overlay">
           <div className="profile-modal-card">
             <div className="profile-modal-header"><h3>Personal Information</h3><button type="button" className="close-modal-x-btn" onClick={() => setIsProfileModalOpen(false)}>{'\u2715'}</button></div>
-            <div className="modal-avatar-preview-container"><img src={editProfilePic} alt="User Avatar" className="modal-avatar-big-preview" /></div>
+            <div className="modal-avatar-preview-container"><img src="/logo.png" alt="Monthly Planner logo" className="modal-avatar-big-preview modal-app-logo" /></div>
             <form onSubmit={handleSaveProfile} className="profile-modal-form">
               <div className="modal-input-group"><label>User Name</label><input type="text" value={editUsername} onChange={(e) => setEditUsername(e.target.value)} required /></div>
               <div className="modal-input-group"><label>Date of Birth</label><input type="date" value={editDob} onChange={(e) => setEditDob(e.target.value)} required /></div>

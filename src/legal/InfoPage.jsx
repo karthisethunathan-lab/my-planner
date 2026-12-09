@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
+import { ADMIN_CONFIG } from '../admin/adminConfig';
 import { LEGAL_META, LEGAL_PAGES } from './legalContent';
 import './InfoPage.css';
 
@@ -131,6 +134,54 @@ function HelpCenter() {
   );
 }
 
+function AboutView() {
+  const about = LEGAL_PAGES.about;
+  const [version, setVersion] = useState({ name: ADMIN_CONFIG.appVersion, build: ADMIN_CONFIG.appBuildCode });
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    CapApp.getInfo()
+      .then(info => setVersion({ name: info.version, build: info.build }))
+      .catch(() => { /* keep the bundled version */ });
+  }, []);
+
+  const platform = Capacitor.isNativePlatform() ? 'Android app' : 'Web app';
+
+  return (
+    <>
+      <div className="about-app-card">
+        <img src="/logo.png" alt="" className="about-logo" />
+        <div className="about-app-name">{LEGAL_META.appName}</div>
+        <div className="about-version">Version {version.name} ({version.build}) · {platform}</div>
+      </div>
+
+      <section className="info-section">
+        <h2 className="info-h2"><span className="help-h2-icon">✨</span>What you can do</h2>
+        <div className="about-feature-grid">
+          {about.features.map(f => (
+            <div key={f.title} className="about-feature">
+              <span className="about-feature-icon" aria-hidden="true">{f.icon}</span>
+              <div>
+                <div className="about-feature-title">{f.title}</div>
+                <div className="about-feature-text">{f.text}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="info-section">
+        <h2 className="info-h2"><span className="help-h2-icon">🔥</span>Made by {LEGAL_META.company}</h2>
+        <p className="info-p"><RichText text={about.maker} /></p>
+        <div className="about-links">
+          <a href={LEGAL_META.website} target="_blank" rel="noopener noreferrer" className="about-link">🌐 {LEGAL_META.website.replace('https://', '')}</a>
+          <a href={`https://play.google.com/store/apps/details?id=${ADMIN_CONFIG.packageName}`} target="_blank" rel="noopener noreferrer" className="about-link">▶ Rate us on Google Play</a>
+        </div>
+      </section>
+    </>
+  );
+}
+
 /**
  * Full-screen page for the Privacy Policy, Terms & Conditions or Help Center.
  * page: 'privacy' | 'terms' | 'help' | null
@@ -171,13 +222,13 @@ export default function InfoPage({ page, onClose, onNavigate, isDarkMode }) {
       <div className="info-scroll" ref={scrollRef}>
         <div className="info-container">
           <div className="info-hero">
-            <span className="info-hero-badge">{page === 'help' ? '💬 Support' : '📄 Legal'}</span>
+            <span className="info-hero-badge">{page === 'help' ? '💬 Support' : page === 'about' ? 'ℹ️ About' : '📄 Legal'}</span>
             <h1 id="info-page-title" className="info-h1">{data.title}</h1>
-            {page !== 'help' && <p className="info-updated">Last updated {LEGAL_META.lastUpdated}</p>}
+            {(page === 'privacy' || page === 'terms') && <p className="info-updated">Last updated {LEGAL_META.lastUpdated}</p>}
             <p className="info-intro">{data.intro}</p>
           </div>
 
-          {page === 'help' ? <HelpCenter /> : <LegalDocument page={data} scrollRef={scrollRef} />}
+          {page === 'help' ? <HelpCenter /> : page === 'about' ? <AboutView /> : <LegalDocument page={data} scrollRef={scrollRef} />}
 
           <div className="info-contact-card">
             <div>

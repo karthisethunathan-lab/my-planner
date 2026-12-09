@@ -20,6 +20,7 @@ const icons = {
   help: <Icon><circle cx="12" cy="12" r="10" /><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01" /></Icon>,
   logout: <Icon><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="M16 17l5-5-5-5M21 12H9" /></Icon>,
   login: <Icon><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" /><path d="M10 17l5-5-5-5M15 12H3" /></Icon>,
+  about: <Icon><circle cx="12" cy="12" r="10" /><path d="M12 16v-5M12 8h.01" /></Icon>,
   close: <Icon d="M18 6 6 18M6 6l12 12" />,
   chevron: <Icon d="M9 18l6-6-6-6" />,
   lock: <Icon><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></Icon>,
@@ -60,8 +61,6 @@ export default function SidebarMenu({
 
   if (!isOpen) return null;
 
-  const initial = (profile.name || 'U').trim().charAt(0).toUpperCase();
-
   return (
     <div className={`sb-root ${isDarkMode ? 'dark' : ''}`}>
       <div className="sb-backdrop" onClick={onClose} aria-hidden="true" />
@@ -69,13 +68,10 @@ export default function SidebarMenu({
         <header className="sb-header">
           <button type="button" className="sb-close" onClick={onClose} aria-label="Close menu">{icons.close}</button>
           <button type="button" className="sb-profile" onClick={onOpenProfile} aria-label="Open Personal Information">
-            {profile.avatar
-              ? <img src={profile.avatar} alt="" className="sb-avatar" />
-              : <span className="sb-avatar sb-avatar-fallback">{initial}</span>}
+            <img src="/logo.png" alt="" className="sb-avatar" />
             <div className="sb-profile-text">
               <h2 className="sb-name" title={profile.name}>{profile.name || 'User'}</h2>
               {profile.email && !isGuest && <div className="sb-email" title={profile.email}>{profile.email}</div>}
-              <div className="sb-profile-link">Personal Information <span aria-hidden="true">›</span></div>
             </div>
           </button>
           <div className="sb-chips">
@@ -118,6 +114,7 @@ export default function SidebarMenu({
           <Item icon={icons.privacy} label="Privacy Policy" onClick={() => onOpenInfo('privacy')} trailing={<span className="sb-chevron">{icons.chevron}</span>} />
           <Item icon={icons.terms} label="Terms & Conditions" onClick={() => onOpenInfo('terms')} trailing={<span className="sb-chevron">{icons.chevron}</span>} />
           <Item icon={icons.help} label="Help Center" onClick={() => onOpenInfo('help')} trailing={<span className="sb-chevron">{icons.chevron}</span>} />
+          <Item icon={icons.about} label="About" onClick={() => onOpenInfo('about')} trailing={<span className="sb-chevron">{icons.chevron}</span>} />
         </nav>
 
         <footer className="sb-footer">
@@ -125,7 +122,6 @@ export default function SidebarMenu({
             {isGuest ? icons.login : icons.logout}
             <span>{isGuest ? 'Sign In / Register' : 'Log Out'}</span>
           </button>
-          <div className="sb-brand">Monthly Planner · Part of <strong>FIREAPPS</strong></div>
         </footer>
       </aside>
     </div>

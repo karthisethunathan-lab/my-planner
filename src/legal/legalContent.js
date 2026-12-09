@@ -92,7 +92,7 @@ export const PRIVACY_POLICY = {
       blocks: [
         { type: 'list', items: [
           '**Edit or delete** any habit, note or task in the app at any time.',
-          '**Update your profile** (name, date of birth, avatar) from Personal Information.',
+          '**Update your profile** (name and date of birth) from Personal Information.',
           '**Turn off push notifications** in your phone\'s settings.',
           '**Get a copy or correction** of your data by writing to us.',
         ] },
@@ -300,7 +300,7 @@ export const HELP_CENTER = {
       icon: '🔐',
       title: 'Account and data',
       faqs: [
-        { q: 'How do I change my name or avatar?', a: 'Tap your avatar at the top right to open **Personal Information**, then save your changes.' },
+        { q: 'How do I change my name?', a: 'Open the menu (☰) and tap your name at the top to open **Personal Information**, then save your changes.' },
         { q: 'Is my data synced across devices?', a: 'Yes, when you are signed in. Sign in with the same account on any device and your planner is there. Guest mode keeps data on that device only.' },
         { q: 'Is my data private?', a: 'Yes. Only you can read your planner, we never sell data and there are no ads. See the Privacy Policy for details.' },
         { q: 'How do I delete my account?', a: `Visit ${M.deleteAccountUrl.replace('https://', '')} or email us from your account's email address. Your account and data are permanently deleted within 7 business days. Cancel any Google Play subscription first.` },
@@ -309,4 +309,19 @@ export const HELP_CENTER = {
   ],
 };
 
-export const LEGAL_PAGES = { privacy: PRIVACY_POLICY, terms: TERMS, help: HELP_CENTER };
+export const ABOUT = {
+  id: 'about',
+  title: 'About',
+  intro: `${M.appName} helps you build better habits, one day at a time: plan your month, tick off each day and watch your streaks grow.`,
+  features: [
+    { icon: '🗓️', title: 'Monthly habit matrix', text: 'See every habit and every day of the month on one grid.' },
+    { icon: '🔥', title: 'Streaks, XP and badges', text: 'Level up and earn badges as you stay consistent.' },
+    { icon: '📈', title: 'Progress insights', text: 'Rings, heatmaps and trend charts show how you are doing.' },
+    { icon: '✅', title: 'Daily tasks', text: 'A simple to-do list for the things that matter today.' },
+    { icon: '📱', title: 'Home screen widget', text: 'Tick off today\'s habits without opening the app (Android).' },
+    { icon: '☁️', title: 'Sync everywhere', text: 'Your planner is saved to your account and available on any device.' },
+  ],
+  maker: `${M.appName} is made in India by **${M.company}**, a small studio building simple, privacy-friendly apps. No ads, and your data is never sold.`,
+};
+
+export const LEGAL_PAGES = { privacy: PRIVACY_POLICY, terms: TERMS, help: HELP_CENTER, about: ABOUT };
