@@ -68,5 +68,15 @@
     "playTrack": "internal, alpha, production",
     "status": "built",
     "timestamp": "2026-12-09T12:59:42.233Z"
+  },
+  {
+    "versionName": "1.0.11",
+    "versionCode": 12,
+    "notes": "24 achievement badges, 7-day task history fix, full-screen Premium pages, auto-hiding header, Dark Mode switch above Log Out.",
+    "fileName": "app-release.aab",
+    "fileSize": "6.51 MB",
+    "playTrack": "internal",
+    "status": "built",
+    "timestamp": "2026-12-09T15:57:53.683Z"
   }
 ]
