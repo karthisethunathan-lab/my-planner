@@ -14,8 +14,7 @@ import HeatmapCalendar from './HeatmapCalendar';
 import MiniWidget from './MiniWidget';
 import LoadingScreen from './LoadingScreen';
 import { syncHabitsToNativeWidget, checkAndSyncPendingWidgetToggles } from './widgetBridge';
-import { Capacitor } from '@capacitor/core';
-import { StatusBar, Style } from '@capacitor/status-bar';
+import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { NativePurchases, PURCHASE_TYPE } from '@capgo/native-purchases';
 import { reportCrash } from './services/crashTelemetry';
@@ -231,13 +230,13 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   // Native Mobile StatusBar & Hardware Back Button Setup
   useEffect(() => {
     if (Capacitor.isNativePlatform()) {
+      // The app is drawn edge-to-edge (required from Android 15), so the page background
+      // shows behind the status bar; only the icon colour needs to follow the theme.
+      // Capacitor's built-in SystemBars avoids the deprecated Window.setStatusBarColor.
       const updateStatusBar = async () => {
         try {
-          await StatusBar.setStyle({
-            style: isDarkMode ? Style.Dark : Style.Light
-          });
-          await StatusBar.setBackgroundColor({
-            color: isDarkMode ? '#0b1329' : '#207585'
+          await SystemBars.setStyle({
+            style: isDarkMode ? SystemBarsStyle.Dark : SystemBarsStyle.Light
           });
         } catch (e) {
           console.warn("StatusBar setup warning:", e);
