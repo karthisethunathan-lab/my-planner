@@ -1,45 +1,28 @@
 // src/App.jsx
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { auth, db } from './firebase';
+import { initializeUserTelemetry } from './services/appTelemetry';
+import { setCrashTelemetryUser } from './services/crashTelemetry';
 import AuthScreen from './AuthScreen';
 import MonthlyPlanner from './MonthlyPlanner';
 import StandaloneWidget from './StandaloneWidget';
+import AdminDashboard from './admin/AdminDashboard';
 
 function App() {
-  // ── PWA widget mode — ?widget=true opens the standalone habit widget ──
   const isWidgetMode = new URLSearchParams(window.location.search).get('widget') === 'true';
-  if (isWidgetMode) {
-    return <StandaloneWidget />;
-  }
-
-  // ── Privacy Policy direct route ──
-  const isPrivacyRoute = window.location.pathname === '/privacy' || window.location.pathname === '/privacy/' || window.location.pathname === '/privacy.html';
-  if (isPrivacyRoute) {
-    window.location.replace('/privacy/index.html');
-    return null;
-  }
-
-  // ── Delete Account direct route ──
-  const isDeleteAccountRoute = window.location.pathname === '/delete-account' || window.location.pathname === '/delete-account/' || window.location.pathname === '/delete-account.html';
-  if (isDeleteAccountRoute) {
-    window.location.replace('/delete-account/index.html');
-    return null;
-  }
-
-  // ── Terms of Service direct route ──
-  const isTermsRoute = window.location.pathname === '/terms' || window.location.pathname === '/terms/' || window.location.pathname === '/terms.html';
-  if (isTermsRoute) {
-    window.location.replace('/terms/index.html');
-    return null;
-  }
+  const pathname = window.location.pathname;
+  const isPrivacyRoute = pathname === '/privacy' || pathname === '/privacy/' || pathname === '/privacy.html';
+  const isDeleteAccountRoute = pathname === '/delete-account' || pathname === '/delete-account/' || pathname === '/delete-account.html';
+  const isTermsRoute = pathname === '/terms' || pathname === '/terms/' || pathname === '/terms.html';
+  const isStaticRedirectRoute = isPrivacyRoute || isDeleteAccountRoute || isTermsRoute;
 
   const [user, setUser] = useState(() => {
     try {
       const cached = localStorage.getItem('planner-user-cached');
       return cached ? JSON.parse(cached) : null;
-    } catch (e) {
+    } catch {
       return null;
     }
   });
@@ -47,7 +30,7 @@ function App() {
   const [routingLoading, setRoutingLoading] = useState(() => {
     try {
       return localStorage.getItem('planner-user-cached') ? false : true;
-    } catch (e) {
+    } catch {
       return true;
     }
   });
@@ -58,6 +41,16 @@ function App() {
   const [isDarkMode, setIsDarkMode] = useState(() => {
     return localStorage.getItem('planner-theme') === 'dark';
   });
+
+  useEffect(() => {
+    if (isPrivacyRoute) {
+      window.location.replace('/privacy/index.html');
+    } else if (isDeleteAccountRoute) {
+      window.location.replace('/delete-account/index.html');
+    } else if (isTermsRoute) {
+      window.location.replace('/terms/index.html');
+    }
+  }, [isPrivacyRoute, isDeleteAccountRoute, isTermsRoute]);
 
   // Apply theme to the entire website body
   useEffect(() => {
@@ -77,29 +70,40 @@ function App() {
   };
 
   useEffect(() => {
+    if (isWidgetMode || isStaticRedirectRoute) {
+      return undefined;
+    }
+
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       if (currentUser) {
         setUser(currentUser);
         setIsGuest(false);
+        setCrashTelemetryUser(currentUser);
         try {
           localStorage.setItem('planner-user-cached', JSON.stringify({
             uid: currentUser.uid,
             email: currentUser.email || '',
             displayName: currentUser.displayName || ''
           }));
-        } catch (e) {}
+        } catch {
+          // Ignore storage quota / private mode failures
+        }
+        const isAdminEmail = ['karthisethunathan@gmail.com', 'admin@fireapps.in'].includes(currentUser.email?.toLowerCase());
         getDoc(doc(db, "users", currentUser.uid))
           .then((userDocSnap) => {
             if (userDocSnap.exists()) {
-              setUserRole(userDocSnap.data().role || 'user');
+              const role = userDocSnap.data().role;
+              setUserRole(role === 'admin' || isAdminEmail ? 'admin' : (role || 'user'));
             } else {
-              setUserRole('user');
+              setUserRole(isAdminEmail ? 'admin' : 'user');
             }
           })
           .catch((error) => {
             console.error("Error fetching user role:", error);
-            setUserRole('user');
+            setUserRole(isAdminEmail ? 'admin' : 'user');
           });
+
+        initializeUserTelemetry(currentUser);
       } else {
         setUser(prev => {
           if (prev !== null) {
@@ -110,19 +114,59 @@ function App() {
         setUserRole('user');
         try {
           localStorage.removeItem('planner-user-cached');
-        } catch (e) {}
+        } catch {
+          // Ignore storage access failures
+        }
       }
       setRoutingLoading(false);
     });
 
     return () => unsubscribe();
-  }, []);
+  }, [isWidgetMode, isStaticRedirectRoute]);
+
+  if (isWidgetMode) {
+    return <StandaloneWidget />;
+  }
+
+  if (isStaticRedirectRoute) {
+    return null;
+  }
 
   if (routingLoading) {
     return (
       <div className={`loading-fallback-screen ${isDarkMode ? 'dark-theme' : ''}`}>
         Initializing secure environment...
       </div>
+    );
+  }
+
+  // ── Admin Dashboard Route (/admin) ──
+  const isAdminRoute = window.location.pathname.startsWith('/admin') || 
+                       window.location.hash === '#admin' || 
+                       new URLSearchParams(window.location.search).get('admin') === 'true';
+
+  if (isAdminRoute) {
+    if (!user) {
+      return (
+        <AuthScreen 
+          onContinueAsGuest={() => setIsGuest(false)}
+          initialIsSignUp={false}
+          isDarkMode={isDarkMode} 
+          toggleTheme={toggleTheme} 
+        />
+      );
+    }
+    return (
+      <AdminDashboard
+        user={user}
+        userRole={userRole}
+        isDarkMode={isDarkMode}
+        toggleTheme={toggleTheme}
+        onExitToPlanner={() => {
+          window.history.pushState({}, '', '/');
+          window.location.href = '/';
+        }}
+      />
     );
   }
 

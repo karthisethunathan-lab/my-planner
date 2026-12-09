@@ -1,0 +1,42 @@
+[
+  {
+    "versionName": "1.0.7",
+    "versionCode": 8,
+    "notes": "v1.0.7 with security hardening, Google Play purchaseState/priceString/Restore Purchases fixes, and backup protection",
+    "fileName": "app-release.aab",
+    "fileSize": "7.48 MB",
+    "playTrack": "production",
+    "status": "built",
+    "timestamp": "2026-12-07T14:11:42.860Z"
+  },
+  {
+    "versionName": "1.0.6",
+    "versionCode": 7,
+    "notes": "v1.0.6 release with updated Google Play Billing (NativePurchases), paywall/auth fixes, and telemetry",
+    "fileName": "app-release.aab",
+    "fileSize": "7.48 MB",
+    "playTrack": "production",
+    "status": "built",
+    "timestamp": "2026-12-07T09:13:49.821Z"
+  },
+  {
+    "versionName": "1.0.5",
+    "versionCode": 6,
+    "notes": "v1.0.5 with In-App Error Telemetry & Push Notifications",
+    "fileName": "app-release.aab",
+    "fileSize": "7.23 MB",
+    "playTrack": "production",
+    "status": "built",
+    "timestamp": "2026-11-30T13:18:08.882Z"
+  },
+  {
+    "versionName": "1.0.4",
+    "versionCode": 5,
+    "notes": "Production ready build v1.0.4",
+    "fileName": "app-release.aab",
+    "fileSize": "6.46 MB",
+    "playTrack": "production",
+    "status": "built",
+    "timestamp": "2026-11-30T12:26:04.406Z"
+  }
+]

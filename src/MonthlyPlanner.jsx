@@ -17,6 +17,8 @@ import { syncHabitsToNativeWidget, checkAndSyncPendingWidgetToggles } from './wi
 import { Capacitor } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { App } from '@capacitor/app';
+import { NativePurchases, PURCHASE_TYPE } from '@capgo/native-purchases';
+import { reportCrash } from './services/crashTelemetry';
 
 class PlannerErrorBoundary extends React.Component {
   constructor(props) { super(props); this.state = { hasError: false, errorMessage: '' }; }
@@ -189,9 +191,15 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   const [isPaywallOpen, setIsPaywallOpen] = useState(false);
   const [paywallReason, setPaywallReason] = useState('');
   const [selectedBillingPeriod, setSelectedBillingPeriod] = useState('monthly');
+  const selectedBillingPeriodRef = React.useRef(selectedBillingPeriod);
+  React.useEffect(() => { selectedBillingPeriodRef.current = selectedBillingPeriod; }, [selectedBillingPeriod]);
+  const [renderNowMs] = useState(() => Date.now());
   const [isSubscriptionModalOpen, setIsSubscriptionModalOpen] = useState(false);
-  const [subscriptionDetails, setSubscriptionDetails] = useState({ id: '', status: '', planTier: '', activationDate: '', cancelledDate: '', cancelAtCycleEnd: false });
+  const [subscriptionDetails, setSubscriptionDetails] = useState({ id: '', status: '', planTier: '', activationDate: '', cancelledDate: '', cancelAtCycleEnd: false, paymentProvider: 'razorpay', expiryTime: '' });
   const [cancellingSubscription, setCancellingSubscription] = useState(false);
+  const [playPrices, setPlayPrices] = useState({ monthly: null, yearly: null });
+  const [restoringPurchases, setRestoringPurchases] = useState(false);
+  const playSyncedThisSessionRef = React.useRef(false);
 
   const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const years = Array.from({ length: 7 }, (_, i) => 2024 + i);
@@ -289,59 +297,104 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     }
   }, [customAlert, customConfirm, isLegalModalOpen]);
 
-  useEffect(() => {
-    if (Capacitor.isNativePlatform() && window.store) {
-      const store = window.store;
-
-      store.register({
-        id: 'monthly_premium',
-        type: store.PAID_SUBSCRIPTION,
-      });
-      store.register({
-        id: 'yearly_premium',
-        type: store.PAID_SUBSCRIPTION,
-      });
-
-      store.when('subscription').approved(async (p) => {
-        try {
-          const userProfileRef = doc(db, "users", safeUserId);
-          const currentISOString = new Date().toISOString();
-          await updateDoc(userProfileRef, {
-            isPremium: true,
-            subscriptionDetails: {
-              id: p.transaction.id || 'iap_native_transaction',
-              status: 'active',
-              planTier: p.id === 'monthly_premium' ? 'monthly' : 'yearly',
-              activationDate: currentISOString,
-              cancelAtCycleEnd: false
-            }
-          });
-          p.verify();
-        } catch (dbErr) {
-          console.error("Firestore update on IAP approval failed:", dbErr);
-        }
-      });
-
-      store.when('subscription').verified((p) => {
-        p.finish();
-        setIsLoading(false);
-        setIsPaywallOpen(false);
-        showAlert("🎉 Premium unlocked successfully via Google Play Billing!", "Purchase Successful", "success");
-      });
-
-      store.when('subscription').cancelled((p) => {
-        setIsLoading(false);
-        showAlert("Subscription purchase cancelled.", "Purchase Cancelled", "info");
-      });
-
-      store.error((error) => {
-        console.error("Store error:", error);
-        setIsLoading(false);
-      });
-
-      store.refresh();
+  const verifyAndActivateGooglePlayPurchase = async (transaction) => {
+    if (!transaction?.purchaseToken) {
+      throw new Error("Google Play did not return a valid purchase token.");
     }
-  }, [user]);
+    const currentAuthUser = auth.currentUser;
+    if (!currentAuthUser) {
+      throw new Error("Please sign in to your Cloud account to activate Premium.");
+    }
+
+    const idToken = await currentAuthUser.getIdToken();
+    const response = await fetch('https://monthlyplanner.web.app/api/verifyPlaySubscription', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${idToken}`
+      },
+      body: JSON.stringify({
+        purchaseToken: transaction.purchaseToken,
+        productId: transaction.productIdentifier || (selectedBillingPeriodRef.current === 'monthly' ? 'monthly_premium' : 'yearly_premium')
+      })
+    });
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.error || `Server verification failed (${response.status})`);
+    }
+    return data;
+  };
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform() || !user || isGuest) return;
+
+    let isMounted = true;
+    let listenerHandle = null;
+    NativePurchases.addListener('transactionUpdated', async (transaction) => {
+      try {
+        const isPurchased = transaction?.purchaseState === '1' || transaction?.purchaseState === 'PURCHASED';
+        if (transaction?.purchaseToken && isPurchased) {
+          await verifyAndActivateGooglePlayPurchase(transaction);
+          setIsLoading(false);
+          setIsPaywallOpen(false);
+          showAlert("🎉 Premium unlocked successfully via Google Play Billing!", "Purchase Successful", "success");
+        }
+      } catch (err) {
+        console.error("Background Play purchase verification error:", err);
+        reportCrash({
+          message: `Play Billing Listener Error: ${err?.message || 'Unknown error'}`,
+          stack: err?.stack || null,
+          source: 'MonthlyPlanner.jsx:transactionUpdated',
+          type: 'billing_error'
+        });
+      }
+    }).then((handle) => {
+      if (!isMounted && handle?.remove) {
+        handle.remove();
+      } else {
+        listenerHandle = handle;
+      }
+    }).catch((err) => {
+      console.warn("Could not attach NativePurchases listener:", err);
+    });
+
+    return () => {
+      isMounted = false;
+      if (listenerHandle?.remove) {
+        listenerHandle.remove();
+      }
+    };
+  }, [user, isGuest]);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform() || (!isPaywallOpen && !isSubscriptionModalOpen)) return;
+    let active = true;
+    (async () => {
+      try {
+        const { isBillingSupported } = await NativePurchases.isBillingSupported();
+        if (!isBillingSupported || !active) return;
+        const { products } = await NativePurchases.getProducts({
+          productIdentifiers: ['monthly_premium', 'yearly_premium'],
+          productType: PURCHASE_TYPE.SUBS
+        });
+        if (!active || !Array.isArray(products)) return;
+        const nextPrices = { monthly: null, yearly: null };
+        products.forEach(p => {
+          const prodId = p.planIdentifier || p.identifier;
+          if (prodId === 'monthly_premium' && p.priceString && !nextPrices.monthly) {
+            nextPrices.monthly = p.priceString;
+          } else if (prodId === 'yearly_premium' && p.priceString && !nextPrices.yearly) {
+            nextPrices.yearly = p.priceString;
+          }
+        });
+        setPlayPrices(nextPrices);
+      } catch (err) {
+        console.warn("Could not preload Play Store subscription prices:", err?.message || err);
+      }
+    })();
+    return () => { active = false; };
+  }, [isPaywallOpen, isSubscriptionModalOpen]);
 
   useEffect(() => {
     const systemRealDateObject = new Date();
@@ -403,7 +456,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       setSystemAlertLogs([]);
       setDailyTasks(pData.dailyTasks || []);
       setSubscriptionDetails({
-        id: '', status: '', planTier: '', activationDate: '', cancelledDate: '', cancelAtCycleEnd: false
+        id: '', status: '', planTier: '', activationDate: '', cancelledDate: '', cancelAtCycleEnd: false, paymentProvider: 'razorpay', expiryTime: ''
       });
       
       const guestTrialDate = pData.trialActivationDate || null;
@@ -485,12 +538,14 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         setDailyTasks(pData.dailyTasks || []);
 
         setSubscriptionDetails({
-          id: pData.razorpaySubscriptionId || '',
+          id: pData.razorpaySubscriptionId || pData.playOrderId || '',
           status: pData.subscriptionStatus || '',
           planTier: pData.premiumPlanTier || '',
           activationDate: pData.premiumActivationDate || '',
           cancelledDate: pData.premiumCancelledDate || '',
-          cancelAtCycleEnd: pData.cancelAtCycleEnd || false
+          cancelAtCycleEnd: pData.cancelAtCycleEnd || false,
+          paymentProvider: pData.paymentProvider || (pData.playPurchaseToken ? 'google_play' : 'razorpay'),
+          expiryTime: pData.playExpiryTime || ''
         });
 
         const cloudTrialDate = pData.trialActivationDate || null;
@@ -508,6 +563,16 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
           }
         }
         setXp(pData.xp || 0);
+
+        if (pData.isPremium === true && pData.paymentProvider === 'google_play' && pData.playPurchaseToken && !playSyncedThisSessionRef.current) {
+          playSyncedThisSessionRef.current = true;
+          verifyAndActivateGooglePlayPurchase({
+            purchaseToken: pData.playPurchaseToken,
+            productIdentifier: pData.playProductId || (pData.premiumPlanTier === 'yearly' ? 'yearly_premium' : 'monthly_premium')
+          }).catch((syncErr) => {
+            console.warn("Background Play subscription status sync:", syncErr?.message || syncErr);
+          });
+        }
 
         const isTrialExpired = parsedCloudTrialDate && (now - parsedCloudTrialDate.getTime() >= 3 * 24 * 60 * 60 * 1000);
         if (isTrialExpired && pData.isPremium !== true && !hasActiveTrial && !sessionStorage.getItem('trial_expired_popup_shown')) {
@@ -536,17 +601,23 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       let loadedNotes = {};
       let loadedLockState = false;
 
+      let docExistsWithGoals = false;
       if (matrixSnap.exists()) {
         const data = matrixSnap.data();
-        loadedGoals = data.goals || [];
         loadedProgress = data.progress || {};
         loadedNotes = data.reasonNotes || {};
         loadedLockState = data.isLocked || false;
+        if (Array.isArray(data.goals)) {
+          loadedGoals = data.goals;
+          docExistsWithGoals = true;
+        } else {
+          documentNeedsInheritance = true;
+        }
       } else {
         documentNeedsInheritance = true;
       }
 
-      if (!documentNeedsInheritance) {
+      if (!documentNeedsInheritance && docExistsWithGoals) {
         setGoals(loadedGoals);
         setProgress(loadedProgress);
         setReasonNotes(loadedNotes);
@@ -554,7 +625,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         setIsLoading(false);
       } else {
         if (viewingUser) {
-          setGoals([]); setProgress({}); setIsMonthLocked(false); setReasonNotes({});
+          setGoals([]); setProgress(loadedProgress); setIsMonthLocked(loadedLockState); setReasonNotes(loadedNotes);
           setIsLoading(false);
         } else {
           try {
@@ -588,16 +659,16 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
               }));
 
               setGoals(cleanInheritedList);
-              setProgress({});
-              setReasonNotes({});
-              setIsMonthLocked(false);
+              setProgress(loadedProgress);
+              setReasonNotes(loadedNotes);
+              setIsMonthLocked(loadedLockState);
 
               await setDoc(docRef, {
                 goals: cleanInheritedList,
-                progress: {},
-                reasonNotes: {},
-                isLocked: false
-              });
+                progress: loadedProgress,
+                reasonNotes: loadedNotes,
+                isLocked: loadedLockState
+              }, { merge: true });
             } else {
               const fallbackDefaults = [
                 { id: '1', name: 'Morning Workout', frequencyType: 'weekly', frequencyValue: 5 },
@@ -605,11 +676,11 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                 { id: '3', name: 'Read 15 mins', frequencyType: 'monthly', frequencyValue: 20 }
               ];
               setGoals(fallbackDefaults);
-              setProgress({});
-              setReasonNotes({});
-              setIsMonthLocked(false);
+              setProgress(loadedProgress);
+              setReasonNotes(loadedNotes);
+              setIsMonthLocked(loadedLockState);
 
-              await setDoc(docRef, { goals: fallbackDefaults, progress: {}, reasonNotes: {}, isLocked: false });
+              await setDoc(docRef, { goals: fallbackDefaults, progress: loadedProgress, reasonNotes: loadedNotes, isLocked: loadedLockState }, { merge: true });
             }
           } catch (err) {
             console.error("Advanced multi-month structural inheritance processing failure:", err);
@@ -1051,23 +1122,100 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   // ⚡ FIXED RECURRING MANDATE CHECKOUT (REMOVED ONE-TIME AMOUNT FORCING)
   // ==========================================================================
   const executeMobileNativeIAP = async () => {
-    if (isGuest) {
+    if (isGuest || !user?.uid) {
       showAlert("In-App Purchases are only available for registered Cloud accounts. Please sign up to access subscription upgrades!", "Cloud Account Required", "warning");
-      return;
-    }
-    if (!window.store) {
-      showAlert("In-App Purchase billing system is not ready. Please try again later.", "Billing System Error", "error");
       return;
     }
 
     try {
       setIsLoading(true);
+      const { isBillingSupported } = await NativePurchases.isBillingSupported();
+      if (!isBillingSupported) {
+        showAlert("Google Play Billing is not supported or unavailable on this device.", "Billing Unavailable", "error");
+        setIsLoading(false);
+        return;
+      }
+
       const productId = selectedBillingPeriod === 'monthly' ? 'monthly_premium' : 'yearly_premium';
-      window.store.order(productId);
+      const { products } = await NativePurchases.getProducts({
+        productIdentifiers: [productId],
+        productType: PURCHASE_TYPE.SUBS
+      });
+
+      if (!products || products.length === 0) {
+        showAlert("Subscription plans are being configured on Google Play. Please try again shortly.", "Plan Unavailable", "info");
+        setIsLoading(false);
+        return;
+      }
+
+      const matchedProduct = products[0];
+      const transaction = await NativePurchases.purchaseProduct({
+        productIdentifier: productId,
+        productType: PURCHASE_TYPE.SUBS,
+        planIdentifier: matchedProduct.identifier,
+        offerToken: matchedProduct.offerToken,
+        appAccountToken: user.uid,
+        autoAcknowledgePurchases: true
+      });
+
+      await verifyAndActivateGooglePlayPurchase(transaction);
+      setIsPaywallOpen(false);
+      showAlert("🎉 Premium unlocked successfully via Google Play Billing!", "Purchase Successful", "success");
     } catch (err) {
-      console.error("IAP Checkout failed:", err);
-      showAlert("Failed to initialize purchase: " + err.message, "Purchase Error", "error");
+      const errCode = err?.code || '';
+      const errMsg = (err?.message || '').toLowerCase();
+      if (errCode === 'USER_CANCELED' || errMsg.includes('cancel')) {
+        showAlert("Subscription purchase cancelled.", "Purchase Cancelled", "info");
+      } else {
+        console.error("IAP Checkout failed:", err);
+        reportCrash({
+          message: `Play Billing Purchase Error: ${errCode ? `[${errCode}] ` : ''}${err?.message || 'Unknown error'}`,
+          stack: err?.stack || null,
+          source: 'MonthlyPlanner.jsx:executeMobileNativeIAP',
+          type: 'billing_error'
+        });
+        showAlert("Failed to complete purchase: " + (err?.message || "Please try again."), "Purchase Error", "error");
+      }
+    } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleRestorePlayPurchases = async () => {
+    if (!Capacitor.isNativePlatform()) return;
+    if (isGuest || !user?.uid) {
+      showAlert("Please sign in to your Cloud account before restoring Google Play purchases.", "Cloud Account Required", "warning");
+      return;
+    }
+
+    try {
+      setRestoringPurchases(true);
+      const { purchases } = await NativePurchases.getPurchases({
+        productType: PURCHASE_TYPE.SUBS
+      });
+      const validSub = (purchases || []).find(
+        p => p?.purchaseToken && (p.purchaseState === '1' || p.purchaseState === 'PURCHASED')
+      );
+
+      if (!validSub) {
+        showAlert("No active Google Play subscription was found for the Play Store account on this device.", "No Active Subscription", "info");
+        return;
+      }
+
+      await verifyAndActivateGooglePlayPurchase(validSub);
+      setIsPaywallOpen(false);
+      showAlert("🎉 Your Google Play subscription has been restored!", "Subscription Restored", "success");
+    } catch (err) {
+      console.error("Restore Play purchases failed:", err);
+      reportCrash({
+        message: `Play Restore Error: ${err?.message || 'Unknown error'}`,
+        stack: err?.stack || null,
+        source: 'MonthlyPlanner.jsx:handleRestorePlayPurchases',
+        type: 'billing_error'
+      });
+      showAlert("Could not restore purchase: " + (err?.message || "Please try again."), "Restore Failed", "error");
+    } finally {
+      setRestoringPurchases(false);
     }
   };
 
@@ -1085,11 +1233,18 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     try {
       setIsLoading(true);
 
+      const currentAuthUser = auth.currentUser;
+      if (!currentAuthUser) {
+        throw new Error("Please sign in to your Cloud account before starting checkout.");
+      }
+      const idToken = await currentAuthUser.getIdToken();
+
       // 1. Call Firebase Cloud Function (via Hosting Proxy) to create a subscription mandate on Razorpay
       let response = await fetch('/api/createSubscription', {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json'
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${idToken}`
         },
         body: JSON.stringify({
           planTier: selectedBillingPeriod,
@@ -1103,7 +1258,8 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         response = await fetch('/api/createSubscription', {
           method: 'POST',
           headers: {
-            'Content-Type': 'application/json'
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${idToken}`
           },
           body: JSON.stringify({
             planTier: selectedBillingPeriod,
@@ -1135,7 +1291,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       }
 
       const checkoutOptions = {
-        key: "rzp_live_SvDhrKFAB9iwWg", // Your active live production Key ID
+        key: "rzp_live_U9CDbhS30yj42f", // Your active live production Key ID
         subscription_id: subscriptionId, // 📌 Using the Subscription ID strictly creates the recurring AutoPay mandate
         name: "Monthly Planner Premium",
         description: `Automated Recurring ${selectedBillingPeriod === 'monthly' ? 'Monthly' : 'Yearly'} Pass Mandate`,
@@ -1218,20 +1374,41 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   };
 
   const handleCancelSubscription = async () => {
+    if (subscriptionDetails.paymentProvider === 'google_play') {
+      try {
+        if (Capacitor.isNativePlatform()) {
+          await NativePurchases.manageSubscriptions();
+          return;
+        }
+      } catch (err) {
+        console.warn("Native manageSubscriptions fallback to URL:", err?.message || err);
+      }
+      window.open('https://play.google.com/store/account/subscriptions?package=com.fireapps.monthlyplanner', '_blank', 'noopener,noreferrer');
+      showAlert("Google Play subscriptions are managed directly in the Google Play Store. We've opened your Play Store Subscriptions page.", "Manage in Google Play", "info");
+      return;
+    }
+
     if (!subscriptionDetails.id) {
       showAlert("No active subscription ID found on your profile.", "Subscription Info", "info");
       return;
     }
-    if (!await showConfirm("Are you sure you want to cancel your Premium subscription? Your Auto-Pay mandate will be deactivated in Razorpay, and your premium access will automatically end after the current billing period concludes.", "Cancel Subscription")) {
+    if (!await showConfirm("Are you sure you want to cancel your Premium subscription? Your Auto-Pay mandate will be revoked immediately in Razorpay and your Premium access will end.", "Cancel Subscription")) {
       return;
     }
 
     setCancellingSubscription(true);
     try {
-      const response = await fetch("/api/cancelSubscription", {
+      const currentAuthUser = auth.currentUser;
+      if (!currentAuthUser) {
+        throw new Error("Please sign in again to cancel your subscription.");
+      }
+      const idToken = await currentAuthUser.getIdToken();
+      const apiBase = Capacitor.isNativePlatform() ? 'https://monthlyplanner.web.app' : '';
+      const response = await fetch(`${apiBase}/api/cancelSubscription`, {
         method: "POST",
         headers: {
-          "Content-Type": "application/json"
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${idToken}`
         },
         body: JSON.stringify({
           subscriptionId: subscriptionDetails.id,
@@ -1244,10 +1421,16 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         throw new Error(errorData.error || `HTTP error ${response.status}`);
       }
 
-      showAlert("🎉 Your Auto-Pay mandate has been successfully deactivated in Razorpay. Your subscription will terminate at the end of the current billing cycle.", "Subscription Deactivated", "success");
+      showAlert("🎉 Your subscription has been cancelled and your Razorpay Auto-Pay mandate has been revoked.", "Subscription Cancelled", "success");
       setIsSubscriptionModalOpen(false);
     } catch (err) {
       console.error("Subscription cancellation failed:", err);
+      reportCrash({
+        message: `Razorpay Cancel Error: ${err?.message || 'Unknown error'}`,
+        stack: err?.stack || null,
+        source: 'MonthlyPlanner.jsx:handleCancelSubscription',
+        type: 'billing_error'
+      });
       showAlert("Cancellation failed: " + err.message, "Error Cancelling", "error");
     } finally {
       setCancellingSubscription(false);
@@ -1360,7 +1543,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
 
   const parsedTrialDateForUser = parseDateSafely(trialActivationDate);
   const isTrialUser = isPremium && parsedTrialDateForUser && 
-    (Date.now() - parsedTrialDateForUser.getTime() < 3 * 24 * 60 * 60 * 1000) && 
+    (renderNowMs - parsedTrialDateForUser.getTime() < 3 * 24 * 60 * 60 * 1000) && 
     (!subscriptionDetails.status || (subscriptionDetails.status !== 'active' && subscriptionDetails.status !== 'authenticated'));
   const completionPercentage = totalMonthTarget === 0 ? 0 : Math.round((totalMonthCompleted / totalMonthTarget) * 100);
   const chartRemainingColor = isDarkMode ? '#1e293b' : '#f1f5f9';
@@ -1528,7 +1711,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
               width: '100%',
               padding: windowWidth <= 600 ? '24px 20px' : '28px 28px', 
               minHeight: Capacitor.isNativePlatform() ? '500px' : 'auto',
-              maxHeight: '92vh',
               maxHeight: '92dvh',
               overflowY: 'auto',
               display: 'flex', 
@@ -1630,8 +1812,14 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                     <span style={{ fontSize: '11px', color: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.15)', padding: '1px 4px', borderRadius: '4px', fontWeight: '700' }}>Save 75%</span>
                   </div>
                   <div className="tier-price-row" style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'center', gap: '2px' }}>
-                    <span className="price-symbol" style={{ fontSize: '14px', fontWeight: 'bold' }}>₹</span>
-                    <span className="price-integer" style={{ fontSize: '24px', fontWeight: '800' }}>19</span>
+                    {Capacitor.isNativePlatform() && playPrices.monthly ? (
+                      <span className="price-integer" style={{ fontSize: '24px', fontWeight: '800' }}>{playPrices.monthly}</span>
+                    ) : (
+                      <>
+                        <span className="price-symbol" style={{ fontSize: '14px', fontWeight: 'bold' }}>₹</span>
+                        <span className="price-integer" style={{ fontSize: '24px', fontWeight: '800' }}>19</span>
+                      </>
+                    )}
                     <span className="price-frequency" style={{ fontSize: '12px', color: '#64748b' }}>/ month</span>
                   </div>
                 </div>
@@ -1642,8 +1830,14 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                     <span style={{ fontSize: '11px', color: '#f48c24', backgroundColor: 'rgba(244, 140, 36, 0.15)', padding: '1px 4px', borderRadius: '4px', fontWeight: '700' }}>Save 83%</span>
                   </div>
                   <div className="tier-price-row" style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'center', gap: '2px' }}>
-                    <span className="price-symbol" style={{ fontSize: '14px', fontWeight: 'bold' }}>₹</span>
-                    <span className="price-integer" style={{ fontSize: '24px', fontWeight: '800' }}>129</span>
+                    {Capacitor.isNativePlatform() && playPrices.yearly ? (
+                      <span className="price-integer" style={{ fontSize: '24px', fontWeight: '800' }}>{playPrices.yearly}</span>
+                    ) : (
+                      <>
+                        <span className="price-symbol" style={{ fontSize: '14px', fontWeight: 'bold' }}>₹</span>
+                        <span className="price-integer" style={{ fontSize: '24px', fontWeight: '800' }}>129</span>
+                      </>
+                    )}
                     <span className="price-frequency" style={{ fontSize: '12px', color: '#64748b' }}>/ year</span>
                   </div>
                 </div>
@@ -1655,11 +1849,21 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                 type="button"
                 className="btn-modal-save primary-paywall-checkout-trigger"
                 onClick={executeRazorpayPremiumCheckout}
-                disabled={isLoading}
-                style={{ width: '100%', height: '36px', fontSize: '13px', fontWeight: 'bold', background: '#f48c24', borderColor: '#f48c24', borderRadius: '6px', cursor: isLoading ? 'not-allowed' : 'pointer', opacity: isLoading ? 0.7 : 1 }}
+                disabled={isLoading || restoringPurchases}
+                style={{ width: '100%', height: '36px', fontSize: '13px', fontWeight: 'bold', background: '#f48c24', borderColor: '#f48c24', borderRadius: '6px', cursor: (isLoading || restoringPurchases) ? 'not-allowed' : 'pointer', opacity: (isLoading || restoringPurchases) ? 0.7 : 1 }}
               >
                 {isLoading ? "⏳ Opening Checkout..." : "🚀 Start Premium Membership"}
               </button>
+              {Capacitor.isNativePlatform() && (
+                <button
+                  type="button"
+                  onClick={handleRestorePlayPurchases}
+                  disabled={restoringPurchases || isLoading}
+                  style={{ width: '100%', border: `1px solid ${isDarkMode ? '#334155' : '#cbd5e1'}`, background: 'transparent', color: isDarkMode ? '#cbd5e1' : '#334155', fontSize: '12px', fontWeight: '600', borderRadius: '6px', cursor: (restoringPurchases || isLoading) ? 'not-allowed' : 'pointer', padding: '7px 0', opacity: restoringPurchases ? 0.7 : 1 }}
+                >
+                  {restoringPurchases ? "⏳ Checking Google Play..." : "🔄 Restore Google Play Purchase"}
+                </button>
+              )}
               {!trialActivationDate && (
                 <button
                   type="button"
@@ -1902,6 +2106,12 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
               </span>
             )}
           </button>
+
+          {userRole === 'admin' && (
+            <button onClick={() => { window.location.href = '/admin'; }} className="menu-nav-link-btn admin-link-btn" style={{ background: 'linear-gradient(135deg, #4f46e5, #9333ea)', color: '#fff', fontWeight: 'bold' }}>
+              ⚡ Admin Dashboard
+            </button>
+          )}
 
           {userRole === 'admin' && (
             <button onClick={handleOpenUserDirectory} className="menu-nav-link-btn admin-link-btn">👥 Other Users</button>
@@ -2185,13 +2395,19 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                         <div>
                           <span style={{ fontSize: '12px', color: '#64748b', textDecoration: 'line-through' }}>₹79</span>{' '}
                           <span style={{ fontSize: '11px', color: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.15)', padding: '2px 4px', borderRadius: '4px', fontWeight: '700' }}>Save 75%</span>
-                          <div style={{ fontSize: '18px', fontWeight: 'bold', color: isDarkMode ? '#ffffff' : '#0f172a', marginTop: '4px' }}>₹19 <span style={{ fontSize: '12px', color: '#64748b', fontWeight: 'normal' }}>/ month</span></div>
+                          <div style={{ fontSize: '18px', fontWeight: 'bold', color: isDarkMode ? '#ffffff' : '#0f172a', marginTop: '4px' }}>
+                            {Capacitor.isNativePlatform() && playPrices.monthly ? playPrices.monthly : '₹19'}{' '}
+                            <span style={{ fontSize: '12px', color: '#64748b', fontWeight: 'normal' }}>/ month</span>
+                          </div>
                         </div>
                       ) : (
                         <div>
                           <span style={{ fontSize: '12px', color: '#64748b', textDecoration: 'line-through' }}>₹799</span>{' '}
                           <span style={{ fontSize: '11px', color: '#f48c24', backgroundColor: 'rgba(244, 140, 36, 0.15)', padding: '2px 4px', borderRadius: '4px', fontWeight: '700' }}>Save 83%</span>
-                          <div style={{ fontSize: '18px', fontWeight: 'bold', color: isDarkMode ? '#ffffff' : '#0f172a', marginTop: '4px' }}>₹129 <span style={{ fontSize: '12px', color: '#64748b', fontWeight: 'normal' }}>/ year</span></div>
+                          <div style={{ fontSize: '18px', fontWeight: 'bold', color: isDarkMode ? '#ffffff' : '#0f172a', marginTop: '4px' }}>
+                            {Capacitor.isNativePlatform() && playPrices.yearly ? playPrices.yearly : '₹129'}{' '}
+                            <span style={{ fontSize: '12px', color: '#64748b', fontWeight: 'normal' }}>/ year</span>
+                          </div>
                         </div>
                       )}
                     </div>
@@ -2263,9 +2479,11 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                         </span>
                       </div>
                       <div>
-                        <span style={{ display: 'block', color: '#64748b', fontSize: '11px', fontWeight: 'bold', textTransform: 'uppercase' }}>Auto-Pay ID</span>
+                        <span style={{ display: 'block', color: '#64748b', fontSize: '11px', fontWeight: 'bold', textTransform: 'uppercase' }}>
+                          {subscriptionDetails.paymentProvider === 'google_play' ? 'Google Play Order ID' : 'Auto-Pay ID'}
+                        </span>
                         <span style={{ fontFamily: 'monospace', fontSize: '12px', color: isDarkMode ? '#94a3b8' : '#64748b' }}>
-                          {subscriptionDetails.id ? `${subscriptionDetails.id.substring(0, 8)}...` : 'N/A'}
+                          {subscriptionDetails.id ? `${subscriptionDetails.id.substring(0, 12)}...` : 'N/A'}
                         </span>
                       </div>
                     </div>
@@ -2373,7 +2591,11 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                     <div style={{ fontSize: '12px', color: '#64748b', lineHeight: '1.4', display: 'grid', gridTemplateColumns: windowWidth <= 600 ? '1fr' : '1fr 1fr', gap: '12px' }}>
                       <div>
                         <strong>When will I be charged?</strong>
-                        <div style={{ marginTop: '2px', fontSize: '11.5px' }}>Razorpay schedules renewal automatically based on your activation date.</div>
+                        <div style={{ marginTop: '2px', fontSize: '11.5px' }}>
+                          {subscriptionDetails.paymentProvider === 'google_play'
+                            ? 'Google Play manages your renewal schedule automatically based on your activation date.'
+                            : 'Razorpay schedules renewal automatically based on your activation date.'}
+                        </div>
                       </div>
                       <div>
                         <strong>How do I get invoices?</strong>
@@ -2676,31 +2898,57 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       ) : (
         <>
           <div className="planner-main-card" id="matrix">
-            <div className="planner-header-actions" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-              <div className="date-selectors">
-                <select
-                  value={selectedMonth}
-                  onChange={(e) => {
-                    setSelectedMonth(Number(e.target.value));
-                    setActiveMobileDay(1);
-                  }}
-                  className="styled-select"
+            <div className="planner-header-actions">
+              <div className="date-selectors-container">
+                <button
+                  type="button"
+                  onClick={handleGoToPreviousMonth}
+                  className="month-nav-arrow-btn"
+                  title="Previous Month"
+                  aria-label="Previous Month"
                 >
-                  {months.map((month, index) => <option key={index} value={index}>{month}</option>)}
-                </select>
+                  ◀
+                </button>
+                <div className="date-selectors">
+                  <select
+                    value={selectedMonth}
+                    onChange={(e) => {
+                      setSelectedMonth(Number(e.target.value));
+                      setActiveMobileDay(1);
+                    }}
+                    className="styled-select month-select"
+                  >
+                    {months.map((month, index) => <option key={index} value={index}>{month}</option>)}
+                  </select>
 
-                <select
-                  value={selectedYear}
-                  onChange={(e) => {
-                    setSelectedYear(Number(e.target.value));
-                    setActiveMobileDay(1);
-                  }}
-                  className="styled-select"
+                  <select
+                    value={selectedYear}
+                    onChange={(e) => {
+                      setSelectedYear(Number(e.target.value));
+                      setActiveMobileDay(1);
+                    }}
+                    className="styled-select year-select"
+                  >
+                    {years.map((year) => <option key={year} value={year}>{year}</option>)}
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleAdvanceToNextMonth}
+                  className="month-nav-arrow-btn"
+                  title="Next Month"
+                  aria-label="Next Month"
                 >
-                  {years.map((year) => <option key={year} value={year}>{year}</option>)}
-                </select>
+                  ▶
+                </button>
               </div>
-              {!viewingUser && !isMonthLocked && <button onClick={() => setIsGoalModalOpen(true)} className="primary-add-button single-modal-trigger-btn">➕ Add New Goal</button>}
+              {!viewingUser && !isMonthLocked && (
+                <div className="header-add-goal-container">
+                  <button onClick={() => setIsGoalModalOpen(true)} className="primary-add-button single-modal-trigger-btn">
+                    ➕ Add Habit
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="matrix-topic-container">
@@ -3097,47 +3345,74 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
 
           <div className="dashboard-section-header" id="dashboard"><h2 className="dashboard-main-title">Personal Growth Dashboard</h2></div>
 
-          <div style={{ position: 'relative', width: '100%' }}>
-            {!isPremium && (
+          {!isPremium ? (
+            <div className="planner-main-card locked-dashboard-compact-card" style={{
+              padding: '28px 20px',
+              textAlign: 'center',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: '20px',
+              marginBottom: '32px',
+              backgroundColor: isDarkMode ? '#1e293b' : '#ffffff',
+              border: `1.5px dashed ${isDarkMode ? '#334155' : '#cbd5e1'}`,
+              boxShadow: '0 4px 20px rgba(0, 0, 0, 0.05)'
+            }}>
               <div style={{
-                position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
-                backgroundColor: 'rgba(15, 23, 42, 0.45)', backdropFilter: 'blur(7px)',
-                WebkitBackdropFilter: 'blur(7px)', zIndex: 50, borderRadius: '16px',
-                display: 'flex', flexDirection: 'column', alignItems: 'center',
-                justifyContent: 'center', padding: '32px', textAlign: 'center'
+                backgroundColor: isDarkMode ? '#0f172a' : '#f1f5f9',
+                width: '56px',
+                height: '56px',
+                borderRadius: '50%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: '26px',
+                marginBottom: '12px',
+                boxShadow: isDarkMode ? '0 2px 10px rgba(0,0,0,0.4)' : '0 2px 8px rgba(0,0,0,0.06)'
               }}>
-                <div style={{
-                  backgroundColor: '#0f172a', width: '70px', height: '70px',
-                  borderRadius: '50%', display: 'flex', alignItems: 'center',
-                  justifyContent: 'center', fontSize: '32px', boxShadow: '0 4px 20px rgba(0,0,0,0.35)',
-                  marginBottom: '16px'
-                }}>
-                  🔒
-                </div>
-                <h3 style={{ color: '#ffffff', fontSize: '24px', fontWeight: '800', margin: '0 0 8px 0', textShadow: '0 2px 4px rgba(0,0,0,0.5)' }}>
-                  Unlock Full Analytics Dashboard
-                </h3>
-                <p style={{ color: '#e2e8f0', fontSize: '14px', maxWidth: '440px', margin: '0 0 24px 0', lineHeight: '1.5', textShadow: '0 1px 2px rgba(0,0,0,0.4)' }}>
-                  Gain immediate visibility into rolling weekly habits, concentric ring consistency tracking, and automated pace analysis metrics.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => triggerPremiumBlockGate("Unlock the complete analytics engine and real-time habit charts.")}
-                  style={{
-                    backgroundColor: '#f48c24', color: '#ffffff', border: 'none',
-                    padding: '12px 28px', fontSize: '15px', fontWeight: 'bold',
-                    borderRadius: '8px', cursor: 'pointer', boxShadow: '0 4px 14px rgba(244,140,36,0.4)',
-                    transition: 'transform 0.2s'
-                  }}
-                  onMouseOver={(e) => e.currentTarget.style.transform = 'scale(1.03)'}
-                  onMouseOut={(e) => e.currentTarget.style.transform = 'scale(1)'}
-                >
-                  👑 Upgrade to Premium Pass
-                </button>
+                🔒
               </div>
-            )}
-
-            <div className="charts-grid-layout" style={{ filter: !isPremium ? 'grayscale(30%)' : 'none', pointerEvents: !isPremium ? 'none' : 'auto' }}>
+              <h3 style={{
+                color: isDarkMode ? '#f8fafc' : '#0f172a',
+                fontSize: '18px',
+                fontWeight: '700',
+                margin: '0 0 6px 0'
+              }}>
+                Performance & Analytics Dashboard Locked
+              </h3>
+              <p style={{
+                color: isDarkMode ? '#94a3b8' : '#64748b',
+                fontSize: '13px',
+                maxWidth: '440px',
+                margin: '0 0 18px 0',
+                lineHeight: '1.4'
+              }}>
+                Track weekly progress, concentric ring streaks, and pace analysis with a Premium or Trial pass.
+              </p>
+              <button
+                type="button"
+                onClick={() => triggerPremiumBlockGate("Unlock the complete analytics engine and real-time habit charts.")}
+                style={{
+                  backgroundColor: '#f48c24',
+                  color: '#ffffff',
+                  border: 'none',
+                  padding: '12px 26px',
+                  fontSize: '14px',
+                  fontWeight: '700',
+                  borderRadius: '10px',
+                  cursor: 'pointer',
+                  boxShadow: '0 4px 14px rgba(244, 140, 36, 0.35)',
+                  transition: 'transform 0.15s ease'
+                }}
+                onMouseOver={(e) => e.currentTarget.style.transform = 'scale(1.02)'}
+                onMouseOut={(e) => e.currentTarget.style.transform = 'scale(1)'}
+              >
+                👑 Upgrade to Premium Pass
+              </button>
+            </div>
+          ) : (
+            <div className="charts-grid-layout">
               <div className="analysis-card split-completion-card full-width-card">
                 <div className="completion-left"><h3 className="card-title">Current Progress (Up to Date)</h3><p className="card-subtitle">{selectedYear === today.getFullYear() && selectedMonth === today.getMonth() ? `Prorated habit execution pace from Day 1 through Day ${currentDayCutoff}` : `Historical completion performance log data snapshot parameters`}</p><div className="percentage-chart-box"><ResponsiveContainer width="100%" height={200}><PieChart><Pie data={currentCompletionData} innerRadius={70} outerRadius={90} startAngle={90} endAngle={-270} dataKey="value" stroke="none" cornerRadius={10}>{currentCompletionData.map((entry, index) => <Cell fill={entry.fill} key={`cell-${index}`} />)}</Pie><Tooltip formatter={(val) => [`${Math.round(val)} units`]} /></PieChart></ResponsiveContainer><div className="center-percentage-label"><span className="big-pct">{currentProgressPercentage}%</span></div></div></div>
                 <div className="completion-right"><h4 className="results-title">Pace Analysis</h4><div className="big-result-display"><span className={`dynamic-status-text ${currentStatusClass}`}>{currentStatusText}</span></div><div className="rubric-small-text" style={{ textAlign: 'center', width: '100%', maxWidth: 'none' }}><p style={{ justifyContent: 'center', gap: '8px', fontSize: '14px' }}><span>Target: <strong>{totalCurrentTarget}</strong></span> | <span>Achieved: <strong>{totalCurrentCompleted}</strong></span></p></div></div>
@@ -3331,7 +3606,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                 })()}
               </div>
             </div>
-          </div>
+          )}
         </>
       )}
 
@@ -3431,10 +3706,10 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         >
           <div className="confetti-sky-canvas-container" style={{ pointerEvents: 'none' }}>
             {Array.from({ length: 40 }).map((_, i) => {
-              const leftVal = Math.random() * 100;
-              const delayVal = Math.random() * 2;
-              const sizeVal = Math.random() * 8 + 6;
-              const colorVal = ['#207585', '#10b981', '#f48c24', '#e11d48', '#7c3aed'][Math.floor(Math.random() * 5)];
+              const leftVal = (i * 37 + 11) % 100;
+              const delayVal = ((i * 17) % 20) / 10;
+              const sizeVal = 6 + ((i * 13) % 8);
+              const colorVal = ['#207585', '#10b981', '#f48c24', '#e11d48', '#7c3aed'][i % 5];
               return (
                 <div 
                   key={`lvl-up-confetti-${i}`} 

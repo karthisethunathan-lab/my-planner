@@ -17,6 +17,17 @@
       "**/node_modules/**",
       "**/*.apk"
     ],
+    "headers": [
+      {
+        "source": "**",
+        "headers": [
+          { "key": "X-Content-Type-Options", "value": "nosniff" },
+          { "key": "X-Frame-Options", "value": "DENY" },
+          { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+          { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()" }
+        ]
+      }
+    ],
     "rewrites": [
       {
         "source": "/api/createSubscription",
@@ -29,6 +40,14 @@
       {
         "source": "/api/cancelSubscription",
         "function": "cancelSubscription"
+      },
+      {
+        "source": "/api/verifyPlaySubscription",
+        "function": "verifyPlaySubscription"
+      },
+      {
+        "source": "/api/admin/**",
+        "function": "adminApi"
       },
       {
         "source": "**",

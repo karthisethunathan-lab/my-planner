@@ -1,20 +1,63 @@
 // functions/index.js
 const { onRequest } = require("firebase-functions/v2/https");
 const { initializeApp } = require("firebase-admin/app");
+const admin = require("firebase-admin");
+const crypto = require("crypto");
 const Razorpay = require("razorpay");
 
 // Initialize Firebase Admin globally to satisfy system initialization container checks
 initializeApp();
 
-// Initialize Razorpay securely using your live credentials
-// ⚠️ CRITICAL: Replace "YOUR_REAL_LIVE_SECRET_KEY" with your actual live secret key from Razorpay!
-const razorpay = new Razorpay({
-    key_id: "rzp_live_SvDhrKFAB9iwWg",
-    key_secret: "REDACTED_ROTATED_KEY"
-});
+const ALLOWED_ORIGINS = [
+    "https://monthlyplanner.fireapps.in",
+    "https://monthlyplanner.web.app",
+    "https://monthlyplanner.firebaseapp.com",
+    "https://localhost",
+    "http://localhost",
+    "capacitor://localhost",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173"
+];
+
+/**
+ * Lazily initializes the Razorpay SDK using environment variables.
+ */
+function getRazorpayClient() {
+    const keyId = process.env.RAZORPAY_KEY_ID;
+    const keySecret = process.env.RAZORPAY_KEY_SECRET;
+    if (!keyId || !keySecret) {
+        throw new Error("Razorpay server credentials are not configured.");
+    }
+    return new Razorpay({ key_id: keyId, key_secret: keySecret });
+}
+
+/**
+ * Verifies the Firebase ID token from the Authorization: Bearer header.
+ */
+async function verifyCallerToken(req) {
+    const authHeader = req.headers.authorization || "";
+    if (!authHeader.startsWith("Bearer ")) {
+        const err = new Error("Missing Authorization Bearer token.");
+        err.statusCode = 401;
+        throw err;
+    }
+    const idToken = authHeader.slice(7).trim();
+    if (!idToken) {
+        const err = new Error("Empty Authorization Bearer token.");
+        err.statusCode = 401;
+        throw err;
+    }
+    try {
+        return await admin.auth().verifyIdToken(idToken);
+    } catch {
+        const err = new Error("Invalid or expired authentication token.");
+        err.statusCode = 401;
+        throw err;
+    }
+}
 
 exports.createSubscription = onRequest({
-    cors: true,
+    cors: ALLOWED_ORIGINS,
     minInstances: 0,
     maxInstances: 10,
     concurrency: 80,
@@ -22,19 +65,25 @@ exports.createSubscription = onRequest({
     timeoutSeconds: 60
 }, async (req, res) => {
     if (req.method !== "POST") {
-        return res.status(405).send("Method Not Allowed");
+        return res.status(405).json({ error: "Method Not Allowed" });
     }
-
-    const { planTier, userUid } = req.body;
-
-    if (!planTier || !userUid) {
-        return res.status(400).json({ error: "Missing required attributes: planTier or userUid." });
-    }
-
-    // Map tier requests directly to your structural dashboard Plan IDs
-    const planId = planTier === "monthly" ? "plan_Svsy732mZfGHte" : "plan_Sz1b8u5fYDn866";
 
     try {
+        const decodedToken = await verifyCallerToken(req);
+        const { planTier, userUid } = req.body || {};
+
+        if (userUid && userUid !== decodedToken.uid) {
+            return res.status(403).json({ error: "Forbidden: User identity mismatch." });
+        }
+
+        if (planTier !== "monthly" && planTier !== "yearly") {
+            return res.status(400).json({ error: "Invalid planTier. Expected 'monthly' or 'yearly'." });
+        }
+
+        const razorpay = getRazorpayClient();
+        // Map tier requests directly to your structural dashboard Plan IDs
+        const planId = planTier === "monthly" ? "plan_Svsy732mZfGHte" : "plan_Sz1b8u5fYDn866";
+
         // Call Razorpay's API to generate a unique subscription container mandate
         const subscription = await razorpay.subscriptions.create({
             plan_id: planId,
@@ -42,33 +91,45 @@ exports.createSubscription = onRequest({
             quantity: 1,
             customer_notify: 1,
             notes: {
-                firebase_user_uid: userUid
+                firebase_user_uid: decodedToken.uid
             }
         });
 
         // Return the unique subscriptionId (sub_xxxxxxxxxxxx) back to your React app workspace
         return res.status(200).json({ subscriptionId: subscription.id });
     } catch (error) {
-        console.error("Backend Infrastructure Processing Error:", error);
-        return res.status(500).json({ error: error.message });
+        console.error("createSubscription error:", error);
+        const status = error.statusCode || 500;
+        return res.status(status).json({
+            error: status < 500 ? error.message : "Failed to initialize subscription checkout."
+        });
     }
 });
 
-exports.razorpayWebhook = onRequest({ cors: true }, async (req, res) => {
+exports.razorpayWebhook = onRequest({ cors: false }, async (req, res) => {
     if (req.method !== "POST") {
         return res.status(405).send("Method Not Allowed");
     }
 
     const signature = req.headers["x-razorpay-signature"];
-    const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET || "Z58eE$D]j,,VfNe";
+    const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
+    if (!webhookSecret) {
+        console.error("RAZORPAY_WEBHOOK_SECRET is not configured.");
+        return res.status(500).send("Webhook configuration error.");
+    }
 
-    // 1. Verify webhook signature using the raw request body
-    const crypto = require("crypto");
+    if (typeof signature !== "string" || !signature || !req.rawBody) {
+        return res.status(400).send("Missing signature or raw body.");
+    }
+
+    // 1. Verify webhook signature using the raw request body and constant-time comparison
     const expectedSignature = crypto.createHmac("sha256", webhookSecret)
                                    .update(req.rawBody)
                                    .digest("hex");
 
-    if (signature !== expectedSignature) {
+    const sigBuf = Buffer.from(signature, "utf8");
+    const expectedBuf = Buffer.from(expectedSignature, "utf8");
+    if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
         console.error("Razorpay webhook signature verification failed.");
         return res.status(400).send("Signature verification failed.");
     }
@@ -123,6 +184,7 @@ exports.razorpayWebhook = onRequest({ cors: true }, async (req, res) => {
                             console.log(`User ${userUid} upgraded to Yearly. Auto-cancelling old Monthly subscription: ${oldSubscriptionId}`);
                             try {
                                 // Cancel old subscription immediately
+                                const razorpay = getRazorpayClient();
                                 await razorpay.subscriptions.cancel(oldSubscriptionId, false);
                                 console.log(`Successfully cancelled old Monthly subscription: ${oldSubscriptionId}`);
                             } catch (cancelErr) {
@@ -183,6 +245,7 @@ exports.razorpayWebhook = onRequest({ cors: true }, async (req, res) => {
                 if (subscriptionId) {
                     console.log(`Auto-cancelling active subscription ${subscriptionId} for refunded user ${userUid}`);
                     try {
+                        const razorpay = getRazorpayClient();
                         await razorpay.subscriptions.cancel(subscriptionId, false);
                         console.log(`Successfully auto-cancelled subscription ${subscriptionId}`);
                     } catch (cancelErr) {
@@ -201,21 +264,119 @@ exports.razorpayWebhook = onRequest({ cors: true }, async (req, res) => {
     }
 });
 
-exports.cancelSubscription = onRequest({ cors: true }, async (req, res) => {
+exports.verifyPlaySubscription = onRequest({
+    cors: ALLOWED_ORIGINS,
+    minInstances: 0,
+    maxInstances: 10,
+    memory: "512MiB",
+    timeoutSeconds: 60
+}, async (req, res) => {
     if (req.method !== "POST") {
-        return res.status(405).send("Method Not Allowed");
-    }
-
-    const { subscriptionId, userUid } = req.body;
-
-    if (!subscriptionId || !userUid) {
-        return res.status(400).json({ error: "Missing required parameters: subscriptionId or userUid." });
+        return res.status(405).json({ error: "Method Not Allowed" });
     }
 
     try {
-        const admin = require("firebase-admin");
+        const decodedToken = await verifyCallerToken(req);
+        const uid = decodedToken.uid;
+
+        const { purchaseToken, productId } = req.body || {};
+        if (!purchaseToken || typeof purchaseToken !== "string" || purchaseToken.length > 1024) {
+            return res.status(400).json({ error: "Invalid or missing purchaseToken." });
+        }
+
+        const { verifyPlaySubscriptionToken } = require("./admin/playService");
+        const verification = await verifyPlaySubscriptionToken(purchaseToken);
+
+        if (!verification.active) {
+            const db = admin.firestore();
+            const userDocRef = db.collection("users").doc(uid);
+            const userSnap = await userDocRef.get();
+            if (userSnap.exists && userSnap.data()?.paymentProvider === "google_play") {
+                await userDocRef.set({
+                    isPremium: false,
+                    premiumPlanTier: "",
+                    subscriptionStatus: verification.subscriptionState || "expired",
+                    cancelAtCycleEnd: false,
+                    premiumCancelledDate: new Date().toISOString()
+                }, { merge: true });
+            }
+            return res.status(403).json({
+                error: `Google Play subscription is not active (state: ${verification.subscriptionState}).`,
+                subscriptionState: verification.subscriptionState
+            });
+        }
+
+        if (verification.obfuscatedExternalAccountId && verification.obfuscatedExternalAccountId !== uid) {
+            return res.status(403).json({
+                error: "Google Play purchase belongs to a different account."
+            });
+        }
+
         const db = admin.firestore();
-        const userDocRef = db.collection("users").doc(userUid);
+        const existingClaimSnap = await db.collection("users")
+            .where("playPurchaseToken", "==", purchaseToken)
+            .limit(2)
+            .get();
+        const claimedByAnotherUser = existingClaimSnap.docs.some(docSnap => docSnap.id !== uid);
+        if (claimedByAnotherUser) {
+            return res.status(403).json({
+                error: "This Google Play purchase is already linked to another account."
+            });
+        }
+
+        const resolvedProductId = verification.productId || productId || "monthly_premium";
+        const planTier = resolvedProductId.includes("yearly") ? "yearly" : "monthly";
+        const nowIso = new Date().toISOString();
+
+        await db.collection("users").doc(uid).set({
+            isPremium: true,
+            premiumPlanTier: planTier,
+            subscriptionStatus: "active",
+            premiumActivationDate: nowIso,
+            playPurchaseToken: purchaseToken,
+            playOrderId: verification.orderId || "",
+            playProductId: resolvedProductId,
+            playExpiryTime: verification.expiryTime || "",
+            cancelAtCycleEnd: Boolean(verification.cancelAtCycleEnd),
+            paymentProvider: "google_play"
+        }, { merge: true });
+
+        return res.status(200).json({
+            success: true,
+            planTier,
+            productId: resolvedProductId,
+            orderId: verification.orderId,
+            expiryTime: verification.expiryTime,
+            subscriptionState: verification.subscriptionState
+        });
+    } catch (error) {
+        console.error("verifyPlaySubscription error:", error);
+        const status = error.statusCode || 500;
+        return res.status(status).json({
+            error: status < 500 ? error.message : "Failed to verify Google Play subscription."
+        });
+    }
+});
+
+exports.cancelSubscription = onRequest({ cors: ALLOWED_ORIGINS }, async (req, res) => {
+    if (req.method !== "POST") {
+        return res.status(405).json({ error: "Method Not Allowed" });
+    }
+
+    try {
+        const decodedToken = await verifyCallerToken(req);
+        const uid = decodedToken.uid;
+        const { subscriptionId, userUid } = req.body || {};
+
+        if (!subscriptionId || typeof subscriptionId !== "string") {
+            return res.status(400).json({ error: "Missing required parameter: subscriptionId." });
+        }
+        if (userUid && userUid !== uid) {
+            return res.status(403).json({ error: "Forbidden: User identity mismatch." });
+        }
+
+        const db = admin.firestore();
+        const userDocRef = db.collection("users").doc(uid);
         const userDoc = await userDocRef.get();
 
         if (!userDoc.exists) {
@@ -227,71 +388,379 @@ exports.cancelSubscription = onRequest({ cors: true }, async (req, res) => {
             return res.status(403).json({ error: "Unauthorized access: Subscription ID mismatch." });
         }
 
-        // Cancel Razorpay Subscription at the end of cycle (second parameter set to true)
-        const response = await razorpay.subscriptions.cancel(subscriptionId, true);
+        const razorpay = getRazorpayClient();
+        const existingSub = await razorpay.subscriptions.fetch(subscriptionId);
+        const existingStatus = existingSub?.status || "";
 
-        // Update Firestore immediately to indicate cancellation is scheduled
+        if (["cancelled", "completed", "expired"].includes(existingStatus)) {
+            await userDocRef.update({
+                isPremium: false,
+                premiumPlanTier: "",
+                subscriptionStatus: existingStatus,
+                cancelAtCycleEnd: false,
+                premiumCancelledDate: new Date().toISOString()
+            });
+            console.log(`Subscription ${subscriptionId} already ${existingStatus}; synced Firestore for user ${uid}`);
+            return res.status(200).json({ status: "success", alreadyCancelled: true, subscription: existingSub });
+        }
+
+        // Cancel immediately (false => cancel_at_cycle_end: 0) so Razorpay revokes the Auto-Pay mandate right away
+        const response = await razorpay.subscriptions.cancel(subscriptionId, false);
+
         await userDocRef.update({
-            subscriptionStatus: "cancelled",
-            cancelAtCycleEnd: true,
+            isPremium: false,
+            premiumPlanTier: "",
+            subscriptionStatus: response?.status || "cancelled",
+            cancelAtCycleEnd: false,
             premiumCancelledDate: new Date().toISOString()
         });
 
-        console.log(`Successfully cancelled subscription ${subscriptionId} for user ${userUid}`);
+        console.log(`Successfully cancelled subscription ${subscriptionId} and revoked Auto-Pay for user ${uid}`);
         return res.status(200).json({ status: "success", subscription: response });
     } catch (error) {
         console.error("Failed to cancel subscription:", error);
-        return res.status(500).json({ error: error.message });
+        const rzpDesc = error?.error?.description || error?.description;
+        const status = error.statusCode || (rzpDesc ? 400 : 500);
+        return res.status(status).json({
+            error: rzpDesc || (status < 500 ? error.message : "Failed to cancel subscription.")
+        });
     }
 });
 
-exports.broadcastApkUpdate = onRequest({ cors: true }, async (req, res) => {
-    const { token } = req.query;
-    if (token !== "my-secret-apk-update-token-2026") {
-        return res.status(403).send("Unauthorized");
+exports.broadcastApkUpdate = onRequest({ cors: ALLOWED_ORIGINS }, async (req, res) => {
+    if (req.method !== "POST") {
+        return res.status(405).send("Method Not Allowed");
     }
 
     try {
-        const admin = require("firebase-admin");
+        await verifyAdmin(req);
+    } catch (authErr) {
+        return res.status(authErr.statusCode || 401).json({ error: authErr.message });
+    }
+
+    try {
         const db = admin.firestore();
-        
+
         console.log("Starting APK Update Clean-up & Premium Broadcast...");
         const usersSnap = await db.collection("users").get();
         console.log(`Found ${usersSnap.size} users to process.`);
-        
+
         const newNotification = {
             id: "apk-update-premium-" + Date.now(),
             text: "📢 New Workout Tracker mobile APK is available! Click 'Download Mobile APK' in the menu to get the latest features.",
             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         };
-        
-        const batch = db.batch();
+
         let notifiedCount = 0;
-        
-        usersSnap.forEach(userDoc => {
-            const data = userDoc.data();
-            const systemAlertLogs = data.systemAlertLogs || [];
-            
-            // 1. Remove all old notifications starting with "apk-update-"
-            const filteredLogs = systemAlertLogs.filter(log => !log.id.startsWith("apk-update-"));
-            
-            // 2. If the user is premium, add the new simple notification
-            if (data.isPremium === true) {
-                filteredLogs.push(newNotification);
-                notifiedCount++;
-            }
-            
-            const userRef = db.collection("users").doc(userDoc.id);
-            batch.update(userRef, {
-                systemAlertLogs: filteredLogs
+        const docs = usersSnap.docs;
+        const BATCH_LIMIT = 450;
+
+        for (let i = 0; i < docs.length; i += BATCH_LIMIT) {
+            const batch = db.batch();
+            const chunk = docs.slice(i, i + BATCH_LIMIT);
+            chunk.forEach(userDoc => {
+                const data = userDoc.data();
+                const systemAlertLogs = Array.isArray(data.systemAlertLogs) ? data.systemAlertLogs : [];
+
+                // 1. Remove all old notifications starting with "apk-update-"
+                const filteredLogs = systemAlertLogs.filter(
+                    log => log && typeof log.id === "string" && !log.id.startsWith("apk-update-")
+                );
+
+                // 2. If the user is premium, add the new simple notification
+                if (data.isPremium === true) {
+                    filteredLogs.push(newNotification);
+                    notifiedCount++;
+                }
+
+                batch.update(db.collection("users").doc(userDoc.id), {
+                    systemAlertLogs: filteredLogs
+                });
             });
-        });
-        
-        await batch.commit();
+            await batch.commit();
+        }
+
         console.log(`Cleanup complete. Broadcasted to ${notifiedCount} premium users.`);
         return res.status(200).send(`Success: Cleaned logs for all users. Sent premium alert to ${notifiedCount} users.`);
     } catch (err) {
         console.error("Error updating notifications:", err);
-        return res.status(500).send("Error: " + err.message);
+        return res.status(500).send("Internal server error.");
+    }
+});
+
+// ==========================================
+// ADMIN DASHBOARD BACKEND SERVICES & APIS
+// ==========================================
+const { onSchedule } = require("firebase-functions/v2/scheduler");
+const { verifyAdmin } = require("./admin/authHelper");
+const { syncPlayConsoleStats, syncPlayReviews, replyToPlayReview, getPlayTracks } = require("./admin/playService");
+const { estimateNotificationRecipients, sendAdminNotification } = require("./admin/notificationsService");
+const { getDashboardAnalytics } = require("./admin/analyticsService");
+
+/**
+ * Scheduled function running daily at 02:00 UTC to sync Google Play Console data
+ */
+exports.syncPlayScheduled = onSchedule({
+    schedule: "0 2 * * *",
+    timeZone: "UTC",
+    memory: "512MiB"
+}, async (event) => {
+    console.log("Running scheduled Play Console daily sync...");
+    try {
+        await syncPlayConsoleStats();
+        await syncPlayReviews();
+        console.log("Scheduled sync finished successfully.");
+    } catch (err) {
+        console.error("Scheduled sync error:", err);
+    }
+});
+
+/**
+ * Central authenticated Admin Dashboard API
+ */
+exports.adminApi = onRequest({
+    cors: ALLOWED_ORIGINS,
+    memory: "512MiB",
+    timeoutSeconds: 60
+}, async (req, res) => {
+    const origin = req.headers.origin;
+    if (origin && ALLOWED_ORIGINS.includes(origin)) {
+        res.set("Access-Control-Allow-Origin", origin);
+        res.set("Vary", "Origin");
+    }
+    res.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
+    res.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    if (req.method === "OPTIONS") {
+        return res.status(204).send("");
+    }
+
+    let adminUser;
+    try {
+        adminUser = await verifyAdmin(req);
+    } catch (authErr) {
+        return res.status(authErr.statusCode || 401).json({ error: authErr.message });
+    }
+
+    const path = req.path || req.url || "";
+    const db = require("firebase-admin").firestore();
+
+    try {
+        // 1. GET /api/admin/dashboard
+        if (path.endsWith("/dashboard")) {
+            const daysRange = parseInt(req.query.days || req.body.days || 30, 10);
+            const analytics = await getDashboardAnalytics(daysRange);
+
+            // Fetch latest play_stats
+            let playStats = null;
+            const playDoc = await db.collection("play_stats").doc("latest").get();
+            if (playDoc.exists) {
+                playStats = playDoc.data();
+            } else {
+                playStats = await syncPlayConsoleStats();
+            }
+
+            // Fetch tracks
+            const tracksInfo = await getPlayTracks();
+
+            // Fetch recent builds
+            const buildsSnap = await db.collection("builds").orderBy("timestamp", "desc").limit(10).get();
+            const builds = buildsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+
+            return res.status(200).json({
+                adminUser: {
+                    uid: adminUser.uid,
+                    email: adminUser.email
+                },
+                analytics,
+                playStats,
+                tracksInfo,
+                builds
+            });
+        }
+
+        // 2. POST /api/admin/play/sync
+        if (path.endsWith("/play/sync")) {
+            const stats = await syncPlayConsoleStats();
+            const reviewsResult = await syncPlayReviews();
+            return res.status(200).json({
+                message: "Google Play data synced successfully",
+                stats,
+                reviewsResult
+            });
+        }
+
+        // 3. POST /api/admin/play/reply
+        if (path.endsWith("/play/reply")) {
+            const { reviewId, replyText } = req.body;
+            if (!reviewId || !replyText) {
+                return res.status(400).json({ error: "Missing reviewId or replyText" });
+            }
+            const result = await replyToPlayReview(reviewId, replyText);
+            return res.status(200).json(result);
+        }
+
+        // 4. GET or POST /api/admin/users
+        if (path.endsWith("/users")) {
+            const {
+                tab = "all", // all, premium, free
+                search = "",
+                sortBy = "createdAt",
+                sortDir = "desc",
+                page = 1,
+                pageSize = 20,
+                exportCsv = false
+            } = req.method === "POST" ? req.body : req.query;
+
+            const snapshot = await db.collection("users").get();
+            let users = snapshot.docs.map(d => {
+                const data = d.data();
+                return {
+                    uid: d.id,
+                    email: data.email || "",
+                    username: data.username || data.displayName || "User",
+                    signUpMethod: data.signUpMethod || (data.email ? "Email/Password" : "Google OAuth"),
+                    firstSignUpDate: data.firstSignUpDate || data.createdAt || "",
+                    createdAt: data.createdAt || "",
+                    isPremium: data.isPremium === true,
+                    premiumPlanTier: data.premiumPlanTier || "",
+                    subscriptionStatus: data.subscriptionStatus || "",
+                    premiumActivationDate: data.premiumActivationDate || "",
+                    lastActive: data.lastActive || data.createdAt || "",
+                    appVersion: data.appVersion || "1.0.4",
+                    appBuildCode: data.appBuildCode || 5,
+                    platform: data.platform || "android",
+                    role: data.role || "user",
+                    hasFcmToken: !!data.fcmToken
+                };
+            });
+
+            // Filter by tab
+            if (tab === "premium") {
+                users = users.filter(u => u.isPremium);
+            } else if (tab === "free") {
+                users = users.filter(u => !u.isPremium);
+            }
+
+            // Filter by search
+            if (search.trim()) {
+                const s = search.toLowerCase();
+                users = users.filter(u => 
+                    u.email.toLowerCase().includes(s) ||
+                    u.username.toLowerCase().includes(s) ||
+                    u.uid.toLowerCase().includes(s) ||
+                    (u.appVersion && u.appVersion.toLowerCase().includes(s))
+                );
+            }
+
+            // Sort
+            users.sort((a, b) => {
+                let valA = a[sortBy] || "";
+                let valB = b[sortBy] || "";
+                if (typeof valA === "string") valA = valA.toLowerCase();
+                if (typeof valB === "string") valB = valB.toLowerCase();
+                if (valA < valB) return sortDir === "asc" ? -1 : 1;
+                if (valA > valB) return sortDir === "asc" ? 1 : -1;
+                return 0;
+            });
+
+            if (exportCsv === "true" || exportCsv === true) {
+                return res.status(200).json({ users });
+            }
+
+            const total = users.length;
+            const p = parseInt(page, 10) || 1;
+            const ps = parseInt(pageSize, 10) || 20;
+            const paginated = users.slice((p - 1) * ps, p * ps);
+
+            return res.status(200).json({
+                users: paginated,
+                pagination: {
+                    page: p,
+                    pageSize: ps,
+                    totalUsers: total,
+                    totalPages: Math.ceil(total / ps) || 1
+                }
+            });
+        }
+
+        // 5. POST /api/admin/notifications/estimate
+        if (path.endsWith("/notifications/estimate")) {
+            const estimate = await estimateNotificationRecipients(req.body);
+            return res.status(200).json(estimate);
+        }
+
+        // 6. POST /api/admin/notifications/send
+        if (path.endsWith("/notifications/send")) {
+            const { title, body, imageUrl, deepLink, audience, targetUserId, versionFilter, scheduledFor } = req.body;
+            if (!title || !body) {
+                return res.status(400).json({ error: "Notification title and body are required." });
+            }
+            const record = await sendAdminNotification({
+                title,
+                body,
+                imageUrl,
+                deepLink,
+                audience: audience || "all",
+                targetUserId,
+                versionFilter,
+                scheduledFor,
+                adminUserEmail: adminUser.email
+            });
+            return res.status(200).json({ success: true, notification: record });
+        }
+
+        // 7. GET /api/admin/notifications/history
+        if (path.endsWith("/notifications/history")) {
+            const historySnap = await db.collection("notifications_history")
+                .orderBy("sentAt", "desc")
+                .limit(50)
+                .get();
+            const history = historySnap.docs.map(d => ({ id: d.id, ...d.data() }));
+            return res.status(200).json({ history });
+        }
+
+        // 8. GET /api/admin/reviews
+        if (path.endsWith("/reviews")) {
+            const reviewsSnap = await db.collection("reviews")
+                .orderBy("lastModified", "desc")
+                .limit(100)
+                .get();
+            const reviews = reviewsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+            return res.status(200).json({ reviews });
+        }
+
+        // 9. GET or POST /api/admin/builds
+        if (path.endsWith("/builds")) {
+            if (req.method === "POST") {
+                const { versionName, versionCode, notes, fileName, fileSize, playTrack } = req.body;
+                if (!versionName || !versionCode) {
+                    return res.status(400).json({ error: "versionName and versionCode are required" });
+                }
+                const buildDoc = {
+                    versionName,
+                    versionCode: parseInt(versionCode, 10),
+                    notes: notes || "",
+                    fileName: fileName || "",
+                    fileSize: fileSize || "",
+                    playTrack: playTrack || "production",
+                    timestamp: new Date().toISOString(),
+                    registeredBy: adminUser.email
+                };
+                const ref = await db.collection("builds").add(buildDoc);
+                return res.status(200).json({ id: ref.id, ...buildDoc });
+            }
+
+            const buildsSnap = await db.collection("builds").orderBy("timestamp", "desc").limit(50).get();
+            const builds = buildsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+            return res.status(200).json({ builds });
+        }
+
+        return res.status(404).json({ error: `Admin route '${path}' not found` });
+    } catch (err) {
+        console.error("Admin API Error:", err);
+        const status = err.statusCode || 500;
+        return res.status(status).json({
+            error: status < 500 ? err.message : "Internal server error."
+        });
     }
 });

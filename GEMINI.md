@@ -21,3 +21,9 @@
 - **Firebase Hosting Deploy:** `npx firebase deploy --only hosting`
 - **Android Sync:** `npx cap sync android`
 - **Android Compile:** `$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"; ./gradlew assembleDebug`
+
+## 4. AAB Release Bundle Generation & Archiving Rule (CRITICAL)
+- **ALWAYS ASK FIRST:** **NEVER** compile or build an Android `.aab` bundle file automatically without explicit user permission. Always ask the user first before running `./gradlew bundleRelease`.
+- **PRESERVE ALL VERSIONS (NO OVERWRITING):** Once permission is granted and a new `.aab` is created, **NEVER** overwrite previous version files.
+- **Dedicated Version Folders:** Always copy and archive each newly built bundle into its own dedicated versioned folder under `releases/aab/v<versionName>_vc<versionCode>/` (e.g., `releases/aab/v1.0.4_vc5/app-release.aab`).
+- Keep all release archives strictly inside `releases/` (never inside `public/` or `dist/` per Rule 1).

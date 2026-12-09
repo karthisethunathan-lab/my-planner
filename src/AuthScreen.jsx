@@ -11,6 +11,7 @@ import { Capacitor } from '@capacitor/core';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
 import { auth, db } from './firebase';
+import { reportCrash } from './services/crashTelemetry';
 import './AuthScreen.css';
 
 const AuthScreen = ({ onContinueAsGuest, isDarkMode, toggleTheme, initialIsSignUp }) => {
@@ -51,6 +52,8 @@ const AuthScreen = ({ onContinueAsGuest, isDarkMode, toggleTheme, initialIsSignU
           role: "user",
           profilePic: "https://api.dicebear.com/7.x/bottts/svg?seed=" + username.trim(),
           createdAt: new Date().toISOString(),
+          firstSignUpDate: user.metadata?.creationTime ? new Date(user.metadata.creationTime).toISOString() : new Date().toISOString(),
+          signUpMethod: "Email/Password",
           trialActivationDate: new Date().toISOString()
         });
       } else {
@@ -61,7 +64,15 @@ const AuthScreen = ({ onContinueAsGuest, isDarkMode, toggleTheme, initialIsSignU
       if (error.code === 'auth/email-already-in-use') setErrorMessage('This email is already registered.');
       else if (error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') setErrorMessage('Incorrect email or password.');
       else if (error.code === 'auth/weak-password') setErrorMessage('Password must be at least 6 characters.');
-      else setErrorMessage('An authentication error occurred. Please try again.');
+      else {
+        setErrorMessage('An authentication error occurred. Please try again.');
+        reportCrash({
+          message: `Email Auth Error: ${error.code ? `[${error.code}] ` : ''}${error.message || 'Unknown error'}`,
+          stack: error?.stack || null,
+          source: 'AuthScreen.jsx:handleSubmit',
+          type: 'auth_error'
+        });
+      }
     } finally {
       setAuthLoading(false);
     }
@@ -76,8 +87,23 @@ const AuthScreen = ({ onContinueAsGuest, isDarkMode, toggleTheme, initialIsSignU
       let user;
 
       if (Capacitor.isNativePlatform()) {
-        // Native 1-Tap Google Sign-In for Android & iOS
-        const result = await FirebaseAuthentication.signInWithGoogle();
+        // Native 1-Tap Google Sign-In for Android & iOS (with fallback for older devices / OEMs without Credential Manager)
+        let result;
+        try {
+          result = await FirebaseAuthentication.signInWithGoogle();
+        } catch (credErr) {
+          const errMsg = (credErr?.message || '').toLowerCase();
+          if (
+            errMsg.includes('credential manager') ||
+            errMsg.includes('unsupported') ||
+            errMsg.includes('no credentials available')
+          ) {
+            console.warn('Credential Manager unsupported/unavailable, falling back to legacy Google Sign-In:', credErr.message);
+            result = await FirebaseAuthentication.signInWithGoogle({ useCredentialManager: false });
+          } else {
+            throw credErr;
+          }
+        }
         const idToken = result.credential?.idToken;
         if (!idToken) {
           throw new Error("No ID token returned from Google Sign-In");
@@ -105,19 +131,30 @@ const AuthScreen = ({ onContinueAsGuest, isDarkMode, toggleTheme, initialIsSignU
           role: "user",
           profilePic: user.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${user.uid}`,
           createdAt: new Date().toISOString(),
+          firstSignUpDate: user.metadata?.creationTime ? new Date(user.metadata.creationTime).toISOString() : new Date().toISOString(),
+          signUpMethod: "Google OAuth",
           trialActivationDate: new Date().toISOString()
         });
       }
     } catch (error) {
       console.error("Google Sign-In Error:", error);
       const msg = error?.message || '';
+      const isUserCancellation =
+        error.code === 'auth/popup-closed-by-user' ||
+        msg.toLowerCase().includes('cancel');
+
+      if (!isUserCancellation) {
+        reportCrash({
+          message: `Google Sign-In Error: ${error.code ? `[${error.code}] ` : ''}${msg || 'Unknown error'}`,
+          stack: error?.stack || null,
+          source: 'AuthScreen.jsx:handleGoogleSignIn',
+          type: 'auth_error'
+        });
+      }
+
       if (error.code === 'auth/unauthorized-domain') {
         setErrorMessage('Domain not authorized. Please add this domain to Firebase Console > Authentication > Settings > Authorized domains.');
-      } else if (
-        error.code !== 'auth/popup-closed-by-user' &&
-        !msg.toLowerCase().includes('cancel') &&
-        !msg.toLowerCase().includes('canceled')
-      ) {
+      } else if (!isUserCancellation) {
         setErrorMessage(error.message || 'Google Sign-In failed. Please try again.');
       }
     } finally {

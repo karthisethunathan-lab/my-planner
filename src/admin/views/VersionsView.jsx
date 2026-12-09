@@ -1,0 +1,259 @@
+import React, { useState, useEffect } from 'react';
+import { adminApi } from '../adminApi';
+import { ADMIN_CONFIG } from '../adminConfig';
+import {
+  IconExternalLink,
+  IconPackage,
+  IconVersions,
+  IconRefresh,
+  IconCheck,
+  IconSparkles,
+} from '../icons';
+
+export default function VersionsView({ tracksInfo = {}, analytics = {} }) {
+  const [builds, setBuilds] = useState([]);
+  const [loadingBuilds, setLoadingBuilds] = useState(true);
+
+  const loadBuilds = async () => {
+    setLoadingBuilds(true);
+    try {
+      const list = await adminApi.getBuilds();
+      setBuilds(list || []);
+    } catch (err) {
+      console.error('Failed to load builds:', err);
+    } finally {
+      setLoadingBuilds(false);
+    }
+  };
+
+  useEffect(() => {
+    loadBuilds();
+  }, []);
+
+  const tracks = tracksInfo.tracks || [
+    { track: 'production', versionName: '1.0.4', versionCode: 5, status: 'completed' },
+    { track: 'open', versionName: '1.0.4', versionCode: 5, status: 'completed' },
+    { track: 'closed', versionName: '1.0.4', versionCode: 5, status: 'completed' },
+    { track: 'internal', versionName: '1.0.4', versionCode: 5, status: 'completed' }
+  ];
+
+  const prodTrack = tracks.find(t => t.track === 'production') || { versionName: '1.0.4', versionCode: 5 };
+  const latestLocalBuild = builds[0] || {
+    versionName: ADMIN_CONFIG.appVersion,
+    versionCode: ADMIN_CONFIG.appBuildCode,
+    fileName: 'app-release.aab',
+    fileSize: '28.4 MB',
+    timestamp: new Date().toISOString()
+  };
+
+  // Compare if local build is newer than production track
+  const isNewBuildReady = (latestLocalBuild.versionCode > (prodTrack.versionCode || 0)) ||
+    (latestLocalBuild.versionName !== prodTrack.versionName && latestLocalBuild.versionCode >= (prodTrack.versionCode || 0));
+
+  const versionDistribution = analytics.charts?.versionDistribution || [];
+
+  const handleOpenPlayConsole = () => {
+    window.open(ADMIN_CONFIG.playConsoleReleaseUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  return (
+    <div className="admin-view versions-view">
+      <div className="view-header">
+        <div>
+          <h2 className="view-title">App Version & Build Tracking</h2>
+          <p className="view-subtitle">
+            Play Console track releases, local CI/CD builds, and active user version adoption.
+          </p>
+        </div>
+
+        <button className="admin-btn admin-btn-primary" onClick={handleOpenPlayConsole}>
+          <IconExternalLink width={14} height={14} /> Upload to Play Console
+        </button>
+      </div>
+
+      {/* New Build Ready Alert Banner */}
+      {isNewBuildReady && (
+        <div className="new-build-alert-card">
+          <div className="alert-icon">
+            <IconSparkles width={28} height={28} color="#f59e0b" />
+          </div>
+          <div className="alert-content">
+            <h3 className="alert-heading">New build ready — pending production release</h3>
+            <p>
+              Local build <strong>v{latestLocalBuild.versionName} (Build {latestLocalBuild.versionCode})</strong> is compiled and ready to upload over Google Play Production <strong>v{prodTrack.versionName} (Build {prodTrack.versionCode})</strong>.
+            </p>
+          </div>
+          <button className="admin-btn admin-btn-primary" onClick={handleOpenPlayConsole}>
+            Open Play Console Releases
+          </button>
+        </div>
+      )}
+
+      {/* Current Version Comparison Grid */}
+      <div className="version-comparison-grid">
+        <div className="comparison-card local-card">
+          <div className="card-tag">Local Build Artifact</div>
+          <div className="version-large">v{latestLocalBuild.versionName}</div>
+          <div className="version-sub">Build Code {latestLocalBuild.versionCode}</div>
+          <div className="version-meta">
+            <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <IconPackage width={14} height={14} /> {latestLocalBuild.fileName || 'app-release.aab'}
+            </span>
+            <span>Size: {latestLocalBuild.fileSize || 'N/A'}</span>
+            <span>Built: {latestLocalBuild.timestamp ? new Date(latestLocalBuild.timestamp).toLocaleDateString() : 'Recent'}</span>
+          </div>
+        </div>
+
+        <div className="comparison-card play-card">
+          <div className="card-tag">Play Console Production Track</div>
+          <div className="version-large">v{prodTrack.versionName || '1.0.4'}</div>
+          <div className="version-sub">Build Code {prodTrack.versionCode || 5}</div>
+          <div className="version-meta">
+            <span>Status: <strong style={{ color: 'var(--admin-success)' }}>{prodTrack.status || 'Active in rollout'}</strong></span>
+            <span>Package: {ADMIN_CONFIG.packageName}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Play Console Track Matrix */}
+      <div className="admin-table-card">
+        <h3 className="card-heading">Google Play Tracks</h3>
+        <div className="admin-table-container">
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th>Track Name</th>
+                <th>Version Name</th>
+                <th>Version Code</th>
+                <th>Release Status</th>
+                <th>Target Audience</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tracks.map((t) => (
+                <tr key={t.track}>
+                  <td>
+                    <span className={`track-pill track-${t.track}`}>
+                      {t.track.toUpperCase()}
+                    </span>
+                  </td>
+                  <td><strong>v{t.versionName || '1.0.4'}</strong></td>
+                  <td>{t.versionCode || 5}</td>
+                  <td>
+                    <span className="badge-pill badge-live">
+                      <IconCheck width={11} height={11} /> {t.status || 'Active'}
+                    </span>
+                  </td>
+                  <td>
+                    {t.track === 'production' && 'All Google Play Store users'}
+                    {t.track === 'open' && 'Public beta testers'}
+                    {t.track === 'closed' && 'Closed alpha testing list'}
+                    {t.track === 'internal' && 'Internal QA and core team'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Users by App Version Table */}
+      <div className="admin-table-card">
+        <h3 className="card-heading">Active Users on Each Version</h3>
+        <div className="admin-table-container">
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th>App Version</th>
+                <th>Active Users</th>
+                <th>Status</th>
+                <th>Recommendation</th>
+              </tr>
+            </thead>
+            <tbody>
+              {versionDistribution.length === 0 ? (
+                <tr>
+                  <td><strong>v1.0.4</strong></td>
+                  <td>100% of active users</td>
+                  <td><span className="badge-pill badge-live">Current</span></td>
+                  <td>Up to date</td>
+                </tr>
+              ) : (
+                versionDistribution.map((item) => (
+                  <tr key={item.version}>
+                    <td>
+                      <strong>v{item.version}</strong>
+                    </td>
+                    <td>{item.count} users</td>
+                    <td>
+                      {item.version === prodTrack.versionName ? (
+                        <span className="badge-pill badge-live">Current Production</span>
+                      ) : (
+                        <span className="badge-pill badge-outdated">Legacy Version</span>
+                      )}
+                    </td>
+                    <td>
+                      {item.version === prodTrack.versionName
+                        ? 'No action required'
+                        : 'Send push notification reminder to update app'}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Build History Table */}
+      <div className="admin-table-card">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+          <h3 className="card-heading" style={{ margin: 0 }}>Release Builds Archive</h3>
+          <button className="admin-btn admin-btn-secondary" onClick={loadBuilds} disabled={loadingBuilds}>
+            <IconRefresh width={13} height={13} />
+            {loadingBuilds ? 'Refreshing...' : 'Refresh'}
+          </button>
+        </div>
+
+        <div className="admin-table-container">
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th>Date / Time</th>
+                <th>Version</th>
+                <th>Code</th>
+                <th>Artifact File</th>
+                <th>Size</th>
+                <th>Release Notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loadingBuilds ? (
+                <tr>
+                  <td colSpan="6" style={{ textAlign: 'center', padding: '30px', color: 'var(--admin-text-muted)' }}>Loading builds...</td>
+                </tr>
+              ) : builds.length === 0 ? (
+                <tr>
+                  <td colSpan="6" style={{ textAlign: 'center', padding: '30px', color: 'var(--admin-text-muted)' }}>
+                    No builds logged yet. Run <code>npm run register-build "Notes"</code> after compiling a release.
+                  </td>
+                </tr>
+              ) : (
+                builds.map((b) => (
+                  <tr key={b.id || b.versionCode}>
+                    <td>{b.timestamp ? new Date(b.timestamp).toLocaleString() : 'N/A'}</td>
+                    <td><strong>v{b.versionName}</strong></td>
+                    <td>{b.versionCode}</td>
+                    <td><span className="version-pill">{b.fileName || 'app-release.aab'}</span></td>
+                    <td>{b.fileSize || 'N/A'}</td>
+                    <td>{b.notes || 'Routine update'}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -38,7 +38,14 @@ keystore.properties
 # Environment variables
 .env
 .env.*
+*service-account*.json
+*.key.json
+scripts/generate_key.cjs
 
 # Firebase debug logs
 firebase-debug.log*
 firestore-debug.log*
+
+# Play Store tester lists (contain personal emails)
+play_store_testers*.txt
+play_store_testers*.csv

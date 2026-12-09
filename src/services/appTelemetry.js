@@ -1,0 +1,139 @@
+import { Capacitor } from '@capacitor/core';
+import { App } from '@capacitor/app';
+import { PushNotifications } from '@capacitor/push-notifications';
+import { doc, getDoc, updateDoc } from 'firebase/firestore';
+import { db } from '../firebase';
+
+/**
+ * Initializes app telemetry & push notifications on user login/launch.
+ * Updates user document with:
+ * - platform: 'android' | 'ios' | 'web'
+ * - appVersion: e.g. "1.0.4"
+ * - appBuildCode: e.g. 5
+ * - lastActive: ISO string
+ * - signUpMethod: derived if missing
+ * - firstSignUpDate: derived if missing
+ * - fcmToken: FCM registration token (if granted on native device)
+ */
+export async function initializeUserTelemetry(user) {
+  if (!user || !user.uid) return;
+
+  try {
+    const isNative = Capacitor.isNativePlatform();
+    const platform = isNative ? Capacitor.getPlatform() : 'web';
+    let appVersion = '1.0.7';
+    let appBuildCode = 8;
+
+    if (isNative) {
+      try {
+        const appInfo = await App.getInfo();
+        if (appInfo.version) appVersion = appInfo.version;
+        if (appInfo.build) appBuildCode = parseInt(appInfo.build, 10) || appInfo.build;
+      } catch (err) {
+        console.warn('Could not read native App.getInfo():', err);
+      }
+    }
+
+    const userRef = doc(db, 'users', user.uid);
+    const userDocSnap = await getDoc(userRef);
+
+    const updatePayload = {
+      lastActive: new Date().toISOString(),
+      platform: platform,
+      appVersion: appVersion,
+      appBuildCode: appBuildCode
+    };
+
+    if (userDocSnap.exists()) {
+      const data = userDocSnap.data();
+
+      // Ensure firstSignUpDate exists
+      if (!data.firstSignUpDate) {
+        updatePayload.firstSignUpDate = user.metadata?.creationTime
+          ? new Date(user.metadata.creationTime).toISOString()
+          : data.createdAt || new Date().toISOString();
+      }
+
+      // Ensure signUpMethod exists
+      if (!data.signUpMethod) {
+        const providerId = user.providerData?.[0]?.providerId;
+        if (providerId === 'google.com') {
+          updatePayload.signUpMethod = 'Google OAuth';
+        } else if (providerId === 'password') {
+          updatePayload.signUpMethod = 'Email/Password';
+        } else {
+          updatePayload.signUpMethod = providerId ? `OAuth (${providerId})` : 'Email/Password';
+        }
+      }
+
+      // Check if admin email and set role to admin if not already
+      const adminEmails = ['karthisethunathan@gmail.com', 'admin@fireapps.in'];
+      if (adminEmails.includes(user.email?.toLowerCase()) && data.role !== 'admin') {
+        updatePayload.role = 'admin';
+      }
+
+      await updateDoc(userRef, updatePayload);
+    }
+
+    // Register push notifications on native devices
+    if (isNative) {
+      registerNativePushNotifications(user.uid);
+    }
+  } catch (err) {
+    console.warn('initializeUserTelemetry error:', err);
+  }
+}
+
+/**
+ * Request notification permissions and register token for FCM
+ */
+async function registerNativePushNotifications(uid) {
+  try {
+    let permStatus = await PushNotifications.checkPermissions();
+
+    if (permStatus.receive === 'prompt') {
+      permStatus = await PushNotifications.requestPermissions();
+    }
+
+    if (permStatus.receive !== 'granted') {
+      console.log('Push notification permission was not granted:', permStatus.receive);
+      return;
+    }
+
+    // Register with FCM
+    await PushNotifications.register();
+
+    // Listeners
+    PushNotifications.addListener('registration', async (token) => {
+      console.log('Push registration success, token:', token.value);
+      try {
+        const userRef = doc(db, 'users', uid);
+        await updateDoc(userRef, {
+          fcmToken: token.value,
+          fcmTokenUpdatedAt: new Date().toISOString()
+        });
+      } catch (e) {
+        console.error('Failed to update user doc with FCM token:', e);
+      }
+    });
+
+    PushNotifications.addListener('registrationError', (error) => {
+      console.error('Push notification registration error:', error);
+    });
+
+    PushNotifications.addListener('pushNotificationReceived', (notification) => {
+      console.log('Push notification received in foreground:', notification);
+    });
+
+    PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
+      console.log('Push notification action performed:', action);
+      const data = action.notification?.data;
+      if (data?.screen) {
+        // Optional deep link navigation logic
+        window.location.hash = data.screen;
+      }
+    });
+  } catch (err) {
+    console.error('Push notification setup error:', err);
+  }
+}
