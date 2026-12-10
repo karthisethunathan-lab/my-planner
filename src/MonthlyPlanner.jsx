@@ -11,6 +11,8 @@ import { db, auth } from "./firebase";
 import './MonthlyPlanner.css';
 import InfoPage from './legal/InfoPage';
 import SidebarMenu from './SidebarMenu';
+import { AddHabitSheet, HabitsPage } from './HabitsHub';
+import { splitHabitName } from './habitsData';
 import HeatmapCalendar from './HeatmapCalendar';
 import MiniWidget from './MiniWidget';
 import LoadingScreen from './LoadingScreen';
@@ -38,48 +40,18 @@ class PlannerErrorBoundary extends React.Component {
   }
 }
 
-const HABIT_SUGGESTIONS_POOL = [
-  { name: "⏰ Wake up early at 5:00 AM", freqType: "daily", freqValue: 1 },
-  { name: "💪 1 Hour full gym workout session", freqType: "weekly", freqValue: 5 },
-  { name: "🏊‍♂️ 30 Minutes of swimming laps", freqType: "weekly", freqValue: 3 },
-  { name: "🚶‍♂️ Walk 5,000 steps throughout the day", freqType: "daily", freqValue: 1 },
-  { name: "🏃‍♂️ Jog or run for 20 minutes outside", freqType: "weekly", freqValue: 4 },
-  { name: "💧 Drink 4 liters of pure water", freqType: "daily", freqValue: 1 },
-  { name: "🧘‍♂️ 15 Minutes of full-body stretching / yoga", freqType: "daily", freqValue: 1 },
-  { name: "🥗 Eat a healthy green salad or vegetables", freqType: "daily", freqValue: 1 },
-  { name: "🍎 Swap junk food snacks for a fresh fruit", freqType: "daily", freqValue: 1 },
-  { name: "🛌 Get 7 to 8 hours of restful sleep", freqType: "daily", freqValue: 1 },
-  { name: "🚫 Avoid all processed sugary drinks and sodas", freqType: "daily", freqValue: 1 },
-  { name: "🚴‍♂️ 30 Minutes of outdoor cycling or stationary bike", freqType: "weekly", freqValue: 3 },
-  { name: "🛹 10 Minutes of core strengthening exercises", freqType: "daily", freqValue: 1 },
-  { name: "🦷 Floss and brush teeth thoroughly before bed", freqType: "daily", freqValue: 1 },
-  { name: "🥛 Drink a warm glass of water right after waking up", freqType: "daily", freqValue: 1 },
-  { name: "💻 1 Hour of dedicated coding practice", freqType: "weekly", freqValue: 5 },
-  { name: "📚 Read 20 pages of an educational book", freqType: "daily", freqValue: 1 },
-  { name: "🎧 Listen to 30 minutes of a learning podcast", freqType: "daily", freqValue: 1 },
-  { name: "📐 Solve 1 logical programming math puzzle", freqType: "daily", freqValue: 1 },
-  { name: "📝 Spend 5 minutes planning tomorrow's top goals", freqType: "daily", freqValue: 1 },
-  { name: "💼 45 Minutes of completely focused deep work", freqType: "weekly", freqValue: 5 },
-  { name: "💸 Log all of today's personal cash expenses", freqType: "daily", freqValue: 1 },
-  { name: "🗣️ Practice speaking or learning a foreign language", freqType: "daily", freqValue: 1 },
-  { name: "🎨 Spend 20 minutes sketching design concepts", freqType: "weekly", freqValue: 3 },
-  { name: "🧹 Clear and organize your digital desktop files", freqType: "weekly", freqValue: 1 },
-  { name: "📱 Stay off your phone for 1 hour after waking up", freqType: "daily", freqValue: 1 },
-  { name: "🤝 Focus fully on active listening without interrupting", freqType: "daily", freqValue: 1 },
-  { name: "✍️ Write down 3 simple things you are grateful for", freqType: "daily", freqValue: 1 },
-  { name: "🌬️ Take 3 deep slow breaths when feeling stressed", freqType: "daily", freqValue: 1 },
-  { name: "☀️ Get 10 minutes of direct morning sunlight", freqType: "daily", freqValue: 1 },
-  { name: "🧼 Spend 10 minutes cleaning up your living room", freqType: "daily", freqValue: 1 },
-  { name: "📞 Call or text a close friend or family member", freqType: "weekly", freqValue: 3 },
-  { name: "🤐 Complete 24 hours without complaining out loud", freqType: "daily", freqValue: 1 },
-  { name: "🪴 Do one kind random favor for another person", freqType: "weekly", freqValue: 2 },
-  { name: "🛑 No screen time or phones 30 minutes before sleep", freqType: "daily", freqValue: 1 },
-  { name: "🧘‍♂️ 10 Minutes of quiet sitting or breathing meditation", freqType: "daily", freqValue: 1 },
-  { name: "🥬 Drink one cup of green tea or healthy herbal tea", freqType: "daily", freqValue: 1 },
-  { name: "🚶‍♂️ Walk for 10 minutes right after eating dinner", freqType: "daily", freqValue: 1 },
-  { name: "🧺 Wash your laundry and arrange your wardrobe", freqType: "weekly", freqValue: 1 },
-  { name: "🏆 Review your main vision goals for this year", freqType: "weekly", freqValue: 1 }
-];
+// Line icons for the Premium benefits list (24px grid, currentColor)
+const PwIcon = ({ children }) => (
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
+);
+const PW_ICONS = {
+  infinity: <PwIcon><path d="M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4Z" /></PwIcon>,
+  chart: <PwIcon><path d="M3 3v18h18" /><path d="M7 15l4-4 3 3 5-6" /></PwIcon>,
+  checklist: <PwIcon><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2" /></PwIcon>,
+  moon: <PwIcon><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></PwIcon>,
+  cloud: <PwIcon><path d="M17.5 19H7a5 5 0 1 1 1.1-9.9A6 6 0 0 1 19.6 11a4 4 0 0 1-2.1 8z" /><path d="M12 13v5M9.5 15.5 12 13l2.5 2.5" /></PwIcon>,
+  phone: <PwIcon><rect x="6" y="2" width="12" height="20" rx="2.5" /><path d="M11 18h2" /></PwIcon>,
+};
 
 // Completed daily tasks are kept for 7 days (today + the 6 days before), then dropped.
 const HISTORY_DAYS = 7;
@@ -148,6 +120,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   const [selectedMonth, setSelectedMonth] = useState(today.getMonth());
   const [selectedYear, setSelectedYear] = useState(today.getFullYear());
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [habitSheetSuggestion, setHabitSheetSuggestion] = useState(null);
   // Sticky header: hides while scrolling down, comes back as soon as the user scrolls up
   const [isHeaderHidden, setIsHeaderHidden] = useState(false);
   const [isHeaderScrolled, setIsHeaderScrolled] = useState(false);
@@ -195,9 +168,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   const [alertsLastSeenAt, setAlertsLastSeenAt] = useState(null);
 
   const [goals, setGoals] = useState([]);
-  const [newGoal, setNewGoal] = useState('');
-  const [freqType, setFreqType] = useState('daily');
-  const [freqValue, setFreqValue] = useState(1);
   const [progress, setProgress] = useState({});
   const [editingId, setEditingId] = useState(null);
   const [editingText, setEditingText] = useState('');
@@ -1043,39 +1013,46 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     await saveToFirebase(goals, updatedProgress, isMonthLocked, updatedNotes);
   };
 
-  const handleAddGoal = async (e) => {
-    e.preventDefault(); if (isMonthLocked) return;
+  // Add Habit sheet: returns false when the habit was not added (so the sheet stays open)
+  const handleAddHabitFromSheet = async (name, type, value) => {
+    if (isMonthLocked) return false;
+    if (!isPremium && goals.length >= 4) {
+      setIsGoalModalOpen(false); setHabitSheetSuggestion(null);
+      triggerPremiumBlockGate("The Free Plan allows up to 4 concurrent custom matrix habits. Upgrade to activate infinite growth.");
+      return false;
+    }
+    const safeType = ['daily', 'weekly', 'monthly', 'alternate'].includes(type) ? type : 'daily';
+    const maxVal = safeType === 'weekly' ? 7 : daysInMonth;
+    const safeValue = safeType === 'daily' ? 1 : safeType === 'alternate' ? Math.ceil(daysInMonth / 2) : Math.min(maxVal, Math.max(1, Number(value) || 1));
+    const newHabit = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, name: name.trim(), frequencyType: safeType, frequencyValue: safeValue };
+    const updatedGoals = [...goals, newHabit];
+    setGoals(updatedGoals);
+    setIsGoalModalOpen(false); setHabitSheetSuggestion(null);
+    await saveToFirebase(updatedGoals, progress);
+    return true;
+  };
 
+  const openAddHabitSheet = (suggestion = null) => {
     if (!isPremium && goals.length >= 4) {
       triggerPremiumBlockGate("The Free Plan allows up to 4 concurrent custom matrix habits. Upgrade to activate infinite growth.");
       return;
     }
+    setHabitSheetSuggestion(suggestion);
+    setIsGoalModalOpen(true);
+  };
 
-    if (newGoal.trim() !== '') {
-      const updatedGoals = [...goals, { id: Date.now().toString(), name: newGoal.trim(), frequencyType: freqType, frequencyValue: Number(freqValue) }];
-      setGoals(updatedGoals); setNewGoal(''); setFreqType('daily'); setFreqValue(1); setIsGoalModalOpen(false);
-      await saveToFirebase(updatedGoals, progress);
+  const handleDeleteHabitWithConfirm = async (goal) => {
+    const { text } = splitHabitName(goal.name);
+    if (await showConfirm(`Delete "${text}"? Its check marks for this month will be hidden from the matrix.`, "Delete Habit")) {
+      await handleDeleteGoal(goal.id);
     }
   };
 
-  const handleApplySuggestedHabit = async (suggested) => {
+  // Removes every habit, check mark and note from the selected month (later months without progress follow via propagation)
+  const handleResetHabits = async () => {
     if (isMonthLocked) return;
-
-    if (!isPremium && goals.length >= 4) {
-      triggerPremiumBlockGate("The Free Plan allows up to 4 concurrent custom matrix habits. Upgrade to activate infinite growth.");
-      return;
-    }
-
-    const habitObjectNode = {
-      id: `${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
-      name: suggested.name,
-      frequencyType: !suggested.freqType ? 'daily' : suggested.freqType,
-      frequencyValue: !suggested.freqValue ? 1 : suggested.freqValue
-    };
-
-    const updatedGoalsList = [...goals, habitObjectNode];
-    setGoals(updatedGoalsList);
-    await saveToFirebase(updatedGoalsList, progress);
+    setGoals([]); setProgress({}); setReasonNotes({});
+    await saveToFirebase([], {}, isMonthLocked, {});
   };
 
   const handleDeleteGoal = async (idToDelete) => {
@@ -1094,12 +1071,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       } : g);
       setGoals(updatedGoals); setEditingId(null); await saveToFirebase(updatedGoals, progress);
     }
-  };
-
-  const handleFreqTypeChange = (type) => {
-    setFreqType(type);
-    if (type === 'daily') setFreqValue(1); if (type === 'weekly') setFreqValue(5);
-    if (type === 'monthly') setFreqValue(20); if (type === 'alternate') setFreqValue(Math.ceil(daysInMonth / 2));
   };
 
   const handleUnlockMonth = async () => {
@@ -1707,6 +1678,13 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   const totalMonthChecks = currentMonthCompletedKeys.length;
   const activeGoalsCount = safeGoals.length;
 
+  // ---- Plan prices: Google Play gives local-currency prices in the app; the web (Razorpay) charges INR ----
+  const isNativeApp = Capacitor.isNativePlatform();
+  const priceMonthlyLabel = isNativeApp ? (playPrices.monthly || '…') : '₹19';
+  const priceYearlyLabel = isNativeApp ? (playPrices.yearly || '…') : '₹129';
+  // The struck-through launch prices and % savings were set in rupees, so only show them to INR buyers
+  const showInrLaunchOffer = !isNativeApp || /₹|INR|Rs.?s?d/.test(playPrices.monthly || '');
+
   // ---- Achievement badges (computed from the selected month + profile stats) ----
   const dailyFrequencyGoals = safeGoals.filter(g => g.frequencyType === 'daily');
   let perfectDayCount = 0;
@@ -1805,21 +1783,21 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
 
       {isPaywallOpen && (() => {
         const isFullScreenSheet = windowWidth <= 600 || Capacitor.isNativePlatform();
-        const monthlyPriceLabel = Capacitor.isNativePlatform() && playPrices.monthly ? playPrices.monthly : '₹19';
-        const yearlyPriceLabel = Capacitor.isNativePlatform() && playPrices.yearly ? playPrices.yearly : '₹129';
+        const monthlyPriceLabel = priceMonthlyLabel;
+        const yearlyPriceLabel = priceYearlyLabel;
         const busy = isLoading || restoringPurchases;
         const plans = [
-          { id: 'monthly', name: 'Monthly', was: '₹79', price: monthlyPriceLabel, per: '/ month', save: 'Save 75%' },
-          { id: 'yearly', name: 'Yearly', was: '₹799', price: yearlyPriceLabel, per: '/ year', save: 'Save 83%', flag: 'Best value' },
+          { id: 'monthly', name: 'Monthly', was: showInrLaunchOffer ? '₹79' : null, price: monthlyPriceLabel, per: '/ month', save: showInrLaunchOffer ? 'Save 75%' : null },
+          { id: 'yearly', name: 'Yearly', was: showInrLaunchOffer ? '₹799' : null, price: yearlyPriceLabel, per: '/ year', save: showInrLaunchOffer ? 'Save 83%' : null, flag: 'Best value' },
         ];
         const selectedPlan = plans.find(p => p.id === selectedBillingPeriod) || plans[0];
         const benefits = [
-          { icon: '✨', title: 'Unlimited habits', sub: 'Track as many routines as you like, every month.' },
-          { icon: '📊', title: 'Advanced charts & trends', sub: 'Weekly pace, streaks and progress at a glance.' },
-          { icon: '✅', title: 'Daily Tasks checklist', sub: 'A quick to-do list alongside your habits.' },
-          { icon: '🌙', title: 'Dark mode', sub: 'Easy on the eyes, day or night.' },
-          { icon: '☁️', title: 'Private cloud sync', sub: 'Your planner on every device you sign in to.' },
-          ...(!Capacitor.isNativePlatform() ? [{ icon: '📱', title: 'Android app', sub: 'Take your planner with you on the go.' }] : []),
+          { icon: PW_ICONS.infinity, title: 'Unlimited habits', sub: 'Track as many routines as you like, every month.' },
+          { icon: PW_ICONS.chart, title: 'Advanced charts & trends', sub: 'Weekly pace, streaks and progress at a glance.' },
+          { icon: PW_ICONS.checklist, title: 'Daily Tasks checklist', sub: 'A quick to-do list alongside your habits.' },
+          { icon: PW_ICONS.moon, title: 'Dark mode', sub: 'Easy on the eyes, day or night.' },
+          { icon: PW_ICONS.cloud, title: 'Private cloud sync', sub: 'Your planner on every device you sign in to.' },
+          ...(!Capacitor.isNativePlatform() ? [{ icon: PW_ICONS.phone, title: 'Android app', sub: 'Take your planner with you on the go.' }] : []),
         ];
         return (
           <div
@@ -1846,7 +1824,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                   ))}
                 </ul>
 
-                <div className="pw-section-label">Choose your plan <span className="pw-offer-pill">🔥 Launch offer</span></div>
+                <div className="pw-section-label">Choose your plan {showInrLaunchOffer && <span className="pw-offer-pill">🔥 Launch offer</span>}</div>
                 <div className="pw-plans" role="radiogroup" aria-label="Choose a plan">
                   {plans.map(p => (
                     <button
@@ -1860,9 +1838,9 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                       {p.flag && <span className="pw-plan-flag">{p.flag}</span>}
                       <span className="pw-plan-radio" aria-hidden="true" />
                       <span className="pw-plan-name">{p.name}</span>
-                      <span className="pw-plan-was">{p.was}</span>
+                      {p.was && <span className="pw-plan-was">{p.was}</span>}
                       <span className="pw-plan-price">{p.price}<small>{p.per}</small></span>
-                      <span className="pw-plan-save">{p.save}</span>
+                      {p.save && <span className="pw-plan-save">{p.save}</span>}
                     </button>
                   ))}
                 </div>
@@ -2022,12 +2000,12 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
             <h2 className="user-welcome-title" style={{ margin: 0, fontSize: '20px', fontWeight: '800', color: isDarkMode ? '#f8fafc' : '#0f172a' }}>
               {`Welcome, ${userDataProfile.username} 👋`}
             </h2>
-            <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: '#64748b' }}>
+            <p className="welcome-subtitle" style={{ margin: '4px 0 0 0', fontSize: '13px', color: '#64748b' }}>
               {`Manage your habits, goals and progress`}
             </p>
           </div>
 
-          <div style={{ 
+          <div className="welcome-level-box" style={{ 
             width: windowWidth <= 768 ? '100%' : '260px',
             backgroundColor: isDarkMode ? '#0f172a' : '#ffffff',
             padding: '12px 16px',
@@ -2061,7 +2039,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                 transition: 'width 0.4s ease'
               }}></div>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9px', color: '#94a3b8', textTransform: 'uppercase', fontWeight: 'bold' }}>
+            <div className="welcome-level-foot" style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9px', color: '#94a3b8', textTransform: 'uppercase', fontWeight: 'bold' }}>
               <span>Lvl {progressInfo.level}</span>
               <span>{progressInfo.nextXp - progressInfo.currentXp} XP to next level</span>
               <span>Lvl {progressInfo.level + 1}</span>
@@ -2186,107 +2164,19 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         </div>
       )}
 
-      {isGoalModalOpen && (
-        <div className="profile-modal-overlay">
-          <div className="profile-modal-card" style={{ maxWidth: '520px' }}>
-            <div className="profile-modal-header">
-              <h3 style={{ color: isDarkMode ? '#f8fafc' : '#0f172a' }}>Add New Goal / Habit</h3>
-              <button type="button" className="close-modal-x-btn" onClick={() => setIsGoalModalOpen(false)}>✕</button>
-            </div>
-            
-            <form onSubmit={handleAddGoal} className="profile-modal-form" style={{ marginTop: '16px' }}>
-              <div className="modal-input-group">
-                <label style={{ color: isDarkMode ? '#cbd5e1' : '#475569' }}>Goal / Habit Name</label>
-                <input 
-                  type="text" 
-                  placeholder="e.g. Morning Gym, Write Code, Read 15 mins..." 
-                  value={newGoal} 
-                  onChange={(e) => setNewGoal(e.target.value)} 
-                  required 
-                  autoFocus 
-                />
-              </div>
-
-              <div className="modal-input-group" style={{ marginTop: '14px' }}>
-                <label style={{ color: isDarkMode ? '#cbd5e1' : '#475569' }}>Frequency Type</label>
-                <select 
-                  value={freqType} 
-                  onChange={(e) => handleFreqTypeChange(e.target.value)}
-                >
-                  <option value="daily">Daily (Every day)</option>
-                  <option value="weekly">Weekly (Times per week)</option>
-                  <option value="monthly">Monthly (Times per month)</option>
-                  <option value="alternate">Alternate Days</option>
-                </select>
-              </div>
-
-              {freqType !== 'daily' && freqType !== 'alternate' && (
-                <div className="modal-input-group" style={{ marginTop: '14px' }}>
-                  <label style={{ color: isDarkMode ? '#cbd5e1' : '#475569' }}>
-                    {freqType === 'weekly' ? 'Times per week' : 'Times per month'}
-                  </label>
-                  <input 
-                    type="number" 
-                    min="1" 
-                    max={freqType === 'weekly' ? 7 : 31} 
-                    value={freqValue} 
-                    onChange={(e) => setFreqValue(Number(e.target.value))} 
-                    required 
-                  />
-                </div>
-              )}
-
-              <div style={{ marginTop: '18px', borderTop: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`, paddingTop: '12px' }}>
-                <h4 style={{ margin: '0 0 8px 0', fontSize: '13.5px', color: isDarkMode ? '#cbd5e1' : '#475569' }}>💡 Suggested Habits</h4>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', maxHeight: '110px', overflowY: 'auto', paddingRight: '4px' }}>
-                  {HABIT_SUGGESTIONS_POOL.map((suggested, idx) => {
-                    const isAlreadyAdded = goals.some(g => g.name.toLowerCase().trim() === suggested.name.toLowerCase().trim());
-                    return (
-                      <button
-                        key={idx}
-                        type="button"
-                        disabled={isAlreadyAdded}
-                        onClick={() => {
-                          if (isAlreadyAdded) return;
-                          handleApplySuggestedHabit(suggested);
-                          setIsGoalModalOpen(false);
-                        }}
-                        style={{ 
-                          fontSize: '11px', 
-                          padding: '4px 8px', 
-                          borderRadius: '12px', 
-                          border: isAlreadyAdded
-                            ? `1px dashed ${isDarkMode ? '#334155' : '#cbd5e1'}`
-                            : `1px solid ${isDarkMode ? '#475569' : '#cbd5e1'}`, 
-                          backgroundColor: isAlreadyAdded
-                            ? (isDarkMode ? '#0f172a' : '#f1f5f9')
-                            : (isDarkMode ? '#1e293b' : '#f8fafc'), 
-                          color: isAlreadyAdded
-                            ? (isDarkMode ? '#64748b' : '#94a3b8')
-                            : (isDarkMode ? '#cbd5e1' : '#334155'), 
-                          cursor: isAlreadyAdded ? 'not-allowed' : 'pointer',
-                          opacity: isAlreadyAdded ? 0.6 : 1,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '4px'
-                        }}
-                      >
-                        {isAlreadyAdded && <span>✓ </span>}
-                        {suggested.name}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="modal-action-buttons-wrapper" style={{ display: 'flex', justifyContent: 'space-between', marginTop: '20px' }}>
-                <button type="button" className="btn-modal-cancel" onClick={() => setIsGoalModalOpen(false)}>Cancel</button>
-                <button type="submit" className="btn-modal-save">Add Goal</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {isGoalModalOpen && <AddHabitSheet
+        key={habitSheetSuggestion?.name || 'custom'}
+        open={isGoalModalOpen}
+        onClose={() => { setIsGoalModalOpen(false); setHabitSheetSuggestion(null); }}
+        isDarkMode={isDarkMode}
+        fullScreen={windowWidth <= 600 || Capacitor.isNativePlatform()}
+        goals={safeGoals}
+        daysInMonth={daysInMonth}
+        monthLabel={`${months[selectedMonth]} ${selectedYear}`}
+        isMonthLocked={isMonthLocked}
+        initialSuggestion={habitSheetSuggestion}
+        onAdd={handleAddHabitFromSheet}
+      />}
 
       {isSubscriptionModalOpen && (
         <div
@@ -2315,327 +2205,142 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
             <div className="sub-body">
               {isTrialUser ? (
                 <>
-                  <div style={{
-                    background: isDarkMode ? '#0f172a' : '#f8fafc',
-                    border: `2px solid ${isDarkMode ? '#1e293b' : '#e2e8f0'}`,
-                    borderRadius: '12px',
-                    padding: '16px',
-                    marginBottom: '12px'
-                  }}>
-                    <h4 style={{ margin: '0 0 8px 0', fontSize: '15px', color: '#10b981' }}>🎁 Active 3-Day Trial Details</h4>
-                    <div style={{ fontSize: '13.5px', color: isDarkMode ? '#cbd5e1' : '#334155', lineHeight: '1.6' }}>
-                      <div>
-                        <span style={{ display: 'block', color: '#64748b', fontSize: '11px', fontWeight: 'bold', textTransform: 'uppercase' }}>Trial Deadline</span>
-                        <strong style={{ color: '#ef4444' }}>
-                          {parsedTrialDateForUser ? new Date(parsedTrialDateForUser.getTime() + 3 * 24 * 60 * 60 * 1000).toLocaleString() : ''}
-                        </strong>
+                  <section className="sub-card">
+                    <div className="sub-card-head">
+                      <h4>Your free trial</h4>
+                      <span className="sub-pill is-good">Active</span>
+                    </div>
+                    <dl className="sub-rows">
+                      <div className="sub-row">
+                        <dt>Trial ends</dt>
+                        <dd>{parsedTrialDateForUser ? new Date(parsedTrialDateForUser.getTime() + 3 * 24 * 60 * 60 * 1000).toLocaleString(undefined, { day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—'}</dd>
                       </div>
-                      <div style={{ marginTop: '8px', fontSize: '12.5px', color: '#64748b' }}>
-                        You are currently enjoying unrestricted Premium features. After the trial period ends, access to custom matrix items and other premium tools will be locked.
-                      </div>
-                    </div>
-                  </div>
+                    </dl>
+                    <p className="sub-note">You have every Premium feature until then. After the trial, extra habits and Premium tools are locked again unless you subscribe.</p>
+                  </section>
 
-                  <div style={{
-                    border: `2px solid ${isDarkMode ? '#1e293b' : '#cbd5e1'}`,
-                    borderRadius: '12px',
-                    padding: '16px',
-                    marginBottom: '12px',
-                    backgroundColor: isDarkMode ? '#111e36' : '#ffffff'
-                  }}>
-                    <h4 style={{ margin: '0 0 8px 0', fontSize: '14px', color: isDarkMode ? '#f8fafc' : '#0f172a' }}>Activate Unlimited Premium Pass</h4>
-                    <p style={{ fontSize: '12px', color: '#64748b', margin: '0 0 8px 0', lineHeight: '1.4' }}>
-                      Upgrade now to maintain seamless access to your workspace and routines.
-                    </p>
-                    
-                    <div style={{ display: 'flex', gap: '8px', marginBottom: '14px', backgroundColor: isDarkMode ? '#0f172a' : '#f1f5f9', padding: '4px', borderRadius: '8px' }}>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedBillingPeriod('monthly')}
-                        style={{ flex: 1, border: 'none', padding: '8px', borderRadius: '6px', cursor: 'pointer', fontSize: '12.5px', fontWeight: '700', transition: 'all 0.2s', backgroundColor: selectedBillingPeriod === 'monthly' ? (isDarkMode ? '#207585' : '#ffffff') : 'transparent', color: selectedBillingPeriod === 'monthly' ? (isDarkMode ? '#ffffff' : '#207585') : '#64748b', boxShadow: selectedBillingPeriod === 'monthly' && !isDarkMode ? '0 1px 3px rgba(0,0,0,0.1)' : 'none' }}
-                      >
-                        📅 Monthly Pass
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedBillingPeriod('yearly')}
-                        style={{ flex: 1, border: 'none', padding: '8px', borderRadius: '6px', cursor: 'pointer', fontSize: '12.5px', fontWeight: '700', transition: 'all 0.2s', backgroundColor: selectedBillingPeriod === 'yearly' ? (isDarkMode ? '#207585' : '#ffffff') : 'transparent', color: selectedBillingPeriod === 'yearly' ? (isDarkMode ? '#ffffff' : '#207585') : '#64748b', boxShadow: selectedBillingPeriod === 'yearly' && !isDarkMode ? '0 1px 3px rgba(0,0,0,0.1)' : 'none' }}
-                      >
-                        🚀 Yearly Pass 🔥
-                      </button>
+                  <section className="sub-card">
+                    <div className="sub-card-head"><h4>Keep Premium</h4></div>
+                    <div className="sub-plan-picker" role="radiogroup" aria-label="Choose a plan">
+                      {[
+                        { id: 'monthly', name: 'Monthly', price: priceMonthlyLabel, per: '/ month', save: showInrLaunchOffer ? 'Save 75%' : null },
+                        { id: 'yearly', name: 'Yearly', price: priceYearlyLabel, per: '/ year', save: showInrLaunchOffer ? 'Save 83%' : null, flag: 'Best value' },
+                      ].map(p => (
+                        <button key={p.id} type="button" role="radio" aria-checked={selectedBillingPeriod === p.id}
+                          className={`sub-plan-option ${selectedBillingPeriod === p.id ? 'is-selected' : ''}`}
+                          onClick={() => setSelectedBillingPeriod(p.id)}>
+                          <span className="sub-plan-option-name">{p.name}{p.flag && <em>{p.flag}</em>}</span>
+                          <span className="sub-plan-option-price">{p.price}<small> {p.per}</small></span>
+                          {p.save && <span className="sub-plan-option-save">{p.save}</span>}
+                        </button>
+                      ))}
                     </div>
-
-                    <div className="paywall-pricing-tier-box" style={{ margin: '0 0 14px 0', padding: '12px', textAlign: 'center', backgroundColor: isDarkMode ? '#1e293b' : '#f8fafc', borderRadius: '8px', border: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}` }}>
-                      {selectedBillingPeriod === 'monthly' ? (
-                        <div>
-                          <span style={{ fontSize: '12px', color: '#64748b', textDecoration: 'line-through' }}>₹79</span>{' '}
-                          <span style={{ fontSize: '11px', color: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.15)', padding: '2px 4px', borderRadius: '4px', fontWeight: '700' }}>Save 75%</span>
-                          <div style={{ fontSize: '18px', fontWeight: 'bold', color: isDarkMode ? '#ffffff' : '#0f172a', marginTop: '4px' }}>
-                            {Capacitor.isNativePlatform() && playPrices.monthly ? playPrices.monthly : '₹19'}{' '}
-                            <span style={{ fontSize: '12px', color: '#64748b', fontWeight: 'normal' }}>/ month</span>
-                          </div>
-                        </div>
-                      ) : (
-                        <div>
-                          <span style={{ fontSize: '12px', color: '#64748b', textDecoration: 'line-through' }}>₹799</span>{' '}
-                          <span style={{ fontSize: '11px', color: '#f48c24', backgroundColor: 'rgba(244, 140, 36, 0.15)', padding: '2px 4px', borderRadius: '4px', fontWeight: '700' }}>Save 83%</span>
-                          <div style={{ fontSize: '18px', fontWeight: 'bold', color: isDarkMode ? '#ffffff' : '#0f172a', marginTop: '4px' }}>
-                            {Capacitor.isNativePlatform() && playPrices.yearly ? playPrices.yearly : '₹129'}{' '}
-                            <span style={{ fontSize: '12px', color: '#64748b', fontWeight: 'normal' }}>/ year</span>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsSubscriptionModalOpen(false);
-                        executeRazorpayPremiumCheckout();
-                      }}
-                      style={{
-                        background: '#f48c24',
-                        color: 'white',
-                        border: 'none',
-                        padding: '10px 16px',
-                        borderRadius: '8px',
-                        fontSize: '13px',
-                        fontWeight: 'bold',
-                        cursor: 'pointer',
-                        width: '100%'
-                      }}
-                    >
-                      🚀 Activate Full Premium Membership
+                    <button type="button" className="sub-btn sub-btn-primary"
+                      onClick={() => { setIsSubscriptionModalOpen(false); executeRazorpayPremiumCheckout(); }}>
+                      Subscribe · {selectedBillingPeriod === 'yearly' ? priceYearlyLabel : priceMonthlyLabel}
                     </button>
-                  </div>
+                  </section>
 
-                  <div style={{ display: 'flex', gap: '12px', marginTop: '16px', borderTop: `1px solid ${isDarkMode ? '#1e293b' : '#e2e8f0'}`, paddingTop: '16px' }}>
-                    <button 
-                      type="button" 
-                      className="btn-modal-cancel" 
-                      onClick={() => setIsSubscriptionModalOpen(false)}
-                      style={{ flex: 1 }}
-                    >
-                      Close
-                    </button>
+                  <div className="sub-footer-actions">
+                    <button type="button" className="sub-btn sub-btn-ghost" onClick={() => setIsSubscriptionModalOpen(false)}>Close</button>
                   </div>
                 </>
               ) : (
                 <>
-                  <div style={{
-                    background: isDarkMode ? '#0f172a' : '#f8fafc',
-                    border: `2px solid ${isDarkMode ? '#1e293b' : '#e2e8f0'}`,
-                    borderRadius: '12px',
-                    padding: '16px',
-                    marginBottom: '12px'
-                  }}>
-                    <h4 style={{ margin: '0 0 8px 0', fontSize: '15px', color: '#f48c24' }}>Current Plan Details</h4>
-                    <div style={{ display: 'grid', gridTemplateColumns: windowWidth <= 600 ? '1fr 1fr' : '1fr 1fr 1fr 1fr', gap: '12px', fontSize: '13.5px' }}>
-                      <div>
-                        <span style={{ display: 'block', color: '#64748b', fontSize: '11px', fontWeight: 'bold', textTransform: 'uppercase' }}>Plan Tier</span>
-                        <strong style={{ textTransform: 'capitalize', color: isDarkMode ? '#cbd5e1' : '#334155' }}>
-                          {subscriptionDetails.planTier === 'monthly' ? '📅 Monthly Pass' : '🚀 Yearly Pass'}
-                        </strong>
-                      </div>
-                      <div>
-                        <span style={{ display: 'block', color: '#64748b', fontSize: '11px', fontWeight: 'bold', textTransform: 'uppercase' }}>Status</span>
-                        <span style={{ 
-                          fontWeight: 'bold', 
-                          color: subscriptionDetails.status === 'active' || subscriptionDetails.status === 'authenticated' ? '#10b981' : '#ef4444',
-                          textTransform: 'capitalize'
-                        }}>
-                          {subscriptionDetails.status || 'Active'} {subscriptionDetails.cancelAtCycleEnd && ' (Cancelled)'}
-                        </span>
-                      </div>
-                      <div>
-                        <span style={{ display: 'block', color: '#64748b', fontSize: '11px', fontWeight: 'bold', textTransform: 'uppercase' }}>Activated On</span>
-                        <span style={{ color: isDarkMode ? '#cbd5e1' : '#334155' }}>
-                          {formatSubscriptionDate(subscriptionDetails.activationDate)}
-                        </span>
-                      </div>
-                      <div>
-                        <span style={{ display: 'block', color: '#64748b', fontSize: '11px', fontWeight: 'bold', textTransform: 'uppercase' }}>
-                          {subscriptionDetails.paymentProvider === 'google_play' ? 'Google Play Order ID' : 'Auto-Pay ID'}
-                        </span>
-                        <span style={{ fontFamily: 'monospace', fontSize: '12px', color: isDarkMode ? '#94a3b8' : '#64748b' }}>
-                          {subscriptionDetails.id ? `${subscriptionDetails.id.substring(0, 12)}...` : 'N/A'}
-                        </span>
-                      </div>
+                  <section className="sub-card">
+                    <div className="sub-card-head">
+                      <h4>Plan details</h4>
+                      <span className={`sub-pill ${subscriptionDetails.cancelAtCycleEnd ? 'is-warn' : (subscriptionDetails.status === 'active' || subscriptionDetails.status === 'authenticated' || !subscriptionDetails.status) ? 'is-good' : 'is-bad'}`}>
+                        {subscriptionDetails.cancelAtCycleEnd ? 'Renewal off' : (subscriptionDetails.status ? subscriptionDetails.status.charAt(0).toUpperCase() + subscriptionDetails.status.slice(1) : 'Active')}
+                      </span>
                     </div>
+                    <dl className="sub-rows">
+                      <div className="sub-row">
+                        <dt>Plan</dt>
+                        <dd>{subscriptionDetails.planTier === 'monthly' ? 'Premium Monthly' : subscriptionDetails.planTier === 'yearly' ? 'Premium Yearly' : 'Premium'}</dd>
+                      </div>
+                      <div className="sub-row">
+                        <dt>Started</dt>
+                        <dd>{formatSubscriptionDate(subscriptionDetails.activationDate)}</dd>
+                      </div>
+                      <div className="sub-row">
+                        <dt>{subscriptionDetails.cancelAtCycleEnd ? 'Premium until' : 'Next renewal'}</dt>
+                        <dd>{getPremiumEndDate() || '—'}</dd>
+                      </div>
+                      <div className="sub-row">
+                        <dt>Billed through</dt>
+                        <dd>{subscriptionDetails.paymentProvider === 'google_play' ? 'Google Play' : 'Razorpay'}</dd>
+                      </div>
+                      <div className="sub-row">
+                        <dt>{subscriptionDetails.paymentProvider === 'google_play' ? 'Order ID' : 'Subscription ID'}</dt>
+                        <dd className="sub-mono" title={subscriptionDetails.id || ''}>{subscriptionDetails.id ? `${subscriptionDetails.id.substring(0, 16)}…` : '—'}</dd>
+                      </div>
+                    </dl>
 
                     {subscriptionDetails.cancelAtCycleEnd && (
-                      <div style={{
-                        marginTop: '14px',
-                        backgroundColor: 'rgba(239, 68, 68, 0.08)',
-                        border: '1px dashed #ef4444',
-                        borderRadius: '8px',
-                        padding: '8px 12px',
-                        fontSize: '12.5px',
-                        color: '#ef4444',
-                        fontWeight: '600'
-                      }}>
-                        ⚠️ Auto-renewal is off. Premium stays fully active until <strong>{getPremiumEndDate()}</strong>, and you won't be charged again.
+                      <div className="sub-callout is-warn">
+                        <strong>Auto-renewal is off.</strong> Premium stays active until {getPremiumEndDate()} and you won't be charged again.
                         {subscriptionDetails.paymentProvider === 'google_play'
-                          ? ' Changed your mind? Resubscribe in Google Play before then to keep Premium without a break.'
+                          ? ' Resubscribe in Google Play before then to keep Premium without a break.'
                           : ' You can subscribe again once this date has passed.'}
                       </div>
                     )}
-
                     {subscriptionDetails.cancelAtCycleEnd && subscriptionDetails.paymentProvider === 'google_play' && (
-                      <button
-                        type="button"
-                        onClick={handlePlayResubscribe}
-                        style={{
-                          marginTop: '12px',
-                          width: '100%',
-                          background: '#10b981',
-                          color: '#ffffff',
-                          border: 'none',
-                          padding: '10px 16px',
-                          borderRadius: '10px',
-                          fontSize: '14px',
-                          fontWeight: '700',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        🔄 Resubscribe in Google Play
+                      <button type="button" className="sub-btn sub-btn-success" onClick={handlePlayResubscribe}>
+                        Resubscribe in Google Play
                       </button>
                     )}
-                  </div>
+                  </section>
 
                   {subscriptionDetails.planTier === 'monthly' && !subscriptionDetails.cancelAtCycleEnd && (
-                    <div style={{
-                      border: `2px solid ${isDarkMode ? '#1e293b' : '#cbd5e1'}`,
-                      borderRadius: '12px',
-                      padding: '16px',
-                      marginBottom: '12px',
-                      backgroundColor: isDarkMode ? '#111e36' : '#ffffff'
-                    }}>
-                      <h4 style={{ margin: '0 0 4px 0', fontSize: '14px', color: isDarkMode ? '#f8fafc' : '#0f172a' }}>🚀 Save More: Upgrade to Yearly Pass</h4>
-                      <p style={{ fontSize: '12px', color: '#64748b', margin: '0 0 8px 0', lineHeight: '1.4' }}>
-                        Switch to the Yearly Pass for just <strong>₹129/year</strong> (an 83% discount). You can transition directly via checkout.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsSubscriptionModalOpen(false);
-                          setSelectedBillingPeriod('yearly');
-                          triggerPremiumBlockGate("Transition to the Yearly Pass for maximum benefits.");
-                        }}
-                        style={{
-                          background: '#10b981',
-                          color: 'white',
-                          border: 'none',
-                          padding: '8px 16px',
-                          borderRadius: '8px',
-                          fontSize: '12.5px',
-                          fontWeight: 'bold',
-                          cursor: 'pointer',
-                          width: '100%'
-                        }}
-                      >
-                        ⚡ Switch to Yearly Pass (Save 83%)
+                    <section className="sub-card sub-upsell">
+                      <div className="sub-upsell-body">
+                        <span className="sub-upsell-tag">Best value</span>
+                        <h4>Switch to Yearly</h4>
+                        <p>One payment of <strong>{priceYearlyLabel}</strong> a year{showInrLaunchOffer ? ' — that’s 83% off the regular price' : ''}, instead of paying every month.</p>
+                      </div>
+                      <button type="button" className="sub-btn sub-btn-outline"
+                        onClick={() => { setIsSubscriptionModalOpen(false); setSelectedBillingPeriod('yearly'); triggerPremiumBlockGate("Transition to the Yearly Pass for maximum benefits."); }}>
+                        See yearly plan
                       </button>
-                    </div>
+                    </section>
                   )}
 
                   {!Capacitor.isNativePlatform() && (
-                    <div style={{
-                      marginBottom: '12px',
-                      padding: '12px 16px',
-                      borderRadius: '12px',
-                      backgroundColor: isDarkMode ? '#0f172a' : '#f0fdf4',
-                      border: `2px solid ${isDarkMode ? '#1e293b' : '#bbf7d0'}`,
-                      textAlign: 'center',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '6px'
-                    }}>
-                      <div style={{ fontSize: '14px', fontWeight: 'bold', color: isDarkMode ? '#f8fafc' : '#166534', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
-                        📱 Get the Android Mobile App
+                    <section className="sub-card sub-row-card">
+                      <div>
+                        <h4>Get the Android app</h4>
+                        <p className="sub-note">Your habits, progress and daily tasks on the go.</p>
                       </div>
-                      <div style={{ fontSize: '11.5px', color: '#64748b', lineHeight: '1.4' }}>
-                        Sync your habits, progress, and daily routine on the go. Download and install our Android app package directly.
-                      </div>
-                      <a 
-                        href="https://github.com/karthisethunathan-lab/my-planner/releases/download/v1.3.0/monthlyplanner.apk" 
-                        download="monthlyplanner.apk"
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '6px',
-                          backgroundColor: '#207585',
-                          color: '#ffffff',
-                          textDecoration: 'none',
-                          padding: '8px 14px',
-                          borderRadius: '8px',
-                          fontSize: '12.5px',
-                          fontWeight: 'bold',
-                          marginTop: '4px',
-                          cursor: 'pointer',
-                          transition: 'background-color 0.2s',
-                          boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
-                        }}
-                        onMouseOver={(e) => e.currentTarget.style.backgroundColor = '#185d6b'}
-                        onMouseOut={(e) => e.currentTarget.style.backgroundColor = '#207585'}
-                      >
-                        📥 Download Mobile APK
-                      </a>
-                    </div>
+                      <a className="sub-btn sub-btn-outline sub-btn-inline" href="https://github.com/karthisethunathan-lab/my-planner/releases/download/v1.3.0/monthlyplanner.apk" download="monthlyplanner.apk">Download</a>
+                    </section>
                   )}
 
-                  <div style={{ marginBottom: '16px' }}>
-                    <h4 style={{ margin: '0 0 6px 0', fontSize: '13px', color: isDarkMode ? '#cbd5e1' : '#475569' }}>💡 Membership Support Desk</h4>
-                    <div style={{ fontSize: '12px', color: '#64748b', lineHeight: '1.4', display: 'grid', gridTemplateColumns: windowWidth <= 600 ? '1fr' : '1fr 1fr', gap: '12px' }}>
+                  <section className="sub-card">
+                    <div className="sub-card-head"><h4>Billing help</h4></div>
+                    <div className="sub-faq">
                       <div>
                         <strong>When will I be charged?</strong>
-                        <div style={{ marginTop: '2px', fontSize: '11.5px' }}>
-                          {subscriptionDetails.paymentProvider === 'google_play'
-                            ? (subscriptionDetails.cancelAtCycleEnd
-                              ? 'Never again, unless you resubscribe. Auto-renewal is off.'
-                              : 'Google Play renews your plan automatically at the end of each billing period.')
-                            : 'Razorpay schedules renewal automatically based on your activation date.'}
-                        </div>
+                        <p>{subscriptionDetails.paymentProvider === 'google_play'
+                          ? (subscriptionDetails.cancelAtCycleEnd
+                            ? 'Never again, unless you resubscribe. Auto-renewal is off.'
+                            : 'Google Play renews your plan automatically at the end of each billing period.')
+                          : 'Razorpay renews your plan automatically based on your start date.'}</p>
                       </div>
                       <div>
-                        <strong>How do I get invoices?</strong>
-                        <div style={{ marginTop: '2px', fontSize: '11.5px' }}>
-                          {subscriptionDetails.paymentProvider === 'google_play'
-                            ? 'Google Play emails a receipt to your Google account for every payment. Your order history is in Play Store → Payments & subscriptions.'
-                            : `Transaction receipts are sent to your registered email ${user?.email || ''} automatically.`}
-                        </div>
+                        <strong>Where are my receipts?</strong>
+                        <p>{subscriptionDetails.paymentProvider === 'google_play'
+                          ? 'Google Play emails a receipt to your Google account for every payment. Your order history is in Play Store → Payments & subscriptions.'
+                          : `Receipts are emailed to ${user?.email || 'your registered email'} automatically.`}</p>
                       </div>
                     </div>
-                  </div>
+                  </section>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', marginTop: '16px', borderTop: `1px solid ${isDarkMode ? '#1e293b' : '#e2e8f0'}`, paddingTop: '16px' }}>
-                    <button 
-                      type="button" 
-                      className="btn-modal-cancel" 
-                      onClick={() => setIsSubscriptionModalOpen(false)}
-                      style={{ flex: 1 }}
-                    >
-                      Close
-                    </button>
-                    
+                  <div className="sub-footer-actions">
+                    <button type="button" className="sub-btn sub-btn-ghost" onClick={() => setIsSubscriptionModalOpen(false)}>Close</button>
                     {!subscriptionDetails.cancelAtCycleEnd && (
-                      <button 
-                        type="button" 
-                        onClick={handleCancelSubscription}
-                        disabled={cancellingSubscription}
-                        style={{ 
-                          flex: 1,
-                          backgroundColor: '#ef4444', 
-                          color: '#ffffff', 
-                          border: 'none', 
-                          borderRadius: '10px', 
-                          fontSize: '14px', 
-                          fontWeight: '700', 
-                          cursor: 'pointer' 
-                        }}
-                      >
-                        {cancellingSubscription ? 'Cancelling...' : 'Cancel Subscription'}
+                      <button type="button" className="sub-btn sub-btn-danger" onClick={handleCancelSubscription} disabled={cancellingSubscription}>
+                        {cancellingSubscription ? 'Cancelling…' : subscriptionDetails.paymentProvider === 'google_play' ? 'Cancel in Google Play' : 'Cancel subscription'}
                       </button>
                     )}
                   </div>
@@ -2763,6 +2468,22 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
             })}
           </div>
         </div>
+      ) : currentActiveView === 'habits' ? (
+        <HabitsPage
+          goals={safeGoals}
+          progress={progress}
+          selectedYear={selectedYear}
+          selectedMonth={selectedMonth}
+          daysInMonth={daysInMonth}
+          monthLabel={`${months[selectedMonth]} ${selectedYear}`}
+          isPremium={isPremium}
+          isMonthLocked={isMonthLocked}
+          onAddCustom={() => openAddHabitSheet()}
+          onPickSuggestion={(s) => openAddHabitSheet(s)}
+          onDeleteHabit={handleDeleteHabitWithConfirm}
+          onResetHabits={handleResetHabits}
+          onBack={handleNavigateHome}
+        />
       ) : currentActiveView === 'dailyTasks' && isPremium ? (
         <div className="daily-tasks-main-layout-container" style={{ maxWidth: '650px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
           <div className="planner-main-card daily-tasks-container-panel" style={{ margin: 0 }}>
@@ -2901,7 +2622,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
               </div>
               {!isMonthLocked && (
                 <div className="header-add-goal-container">
-                  <button onClick={() => setIsGoalModalOpen(true)} className="primary-add-button single-modal-trigger-btn">
+                  <button onClick={() => openAddHabitSheet()} className="primary-add-button single-modal-trigger-btn">
                     ➕ Add Habit
                   </button>
                 </div>

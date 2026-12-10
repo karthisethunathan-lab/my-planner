@@ -10,6 +10,7 @@ const Icon = ({ d, children }) => (
 );
 const icons = {
   matrix: <Icon><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></Icon>,
+  habits: <Icon><path d="M12 21c-4.4-2.6-8-6-8-10.2A4.8 4.8 0 0 1 12 8a4.8 4.8 0 0 1 8 2.8C20 15 16.4 18.4 12 21z" /><path d="M12 8V3M9.5 5.5 12 3l2.5 2.5" /></Icon>,
   badges: <Icon><circle cx="12" cy="9" r="6" /><path d="M8.5 14.5 7 22l5-3 5 3-1.5-7.5" /></Icon>,
   tasks: <Icon><path d="M9 11l3 3 8-8" /><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9" /></Icon>,
   crown: <Icon d="M3 7l4.5 4L12 4l4.5 7L21 7l-2 12H5L3 7z" />,
@@ -87,6 +88,7 @@ export default function SidebarMenu({
         <nav className="sb-scroll">
           <div className="sb-section-label">Menu</div>
           <Item icon={icons.matrix} label="My Matrix" active={activeView === 'matrix'} onClick={() => onNavigate('matrix')} />
+          <Item icon={icons.habits} label="My Habits" active={activeView === 'habits'} onClick={() => onNavigate('habits')} />
           <Item icon={icons.badges} label="My Badges" active={activeView === 'badges'} onClick={() => onNavigate('badges')} />
           <Item
             icon={icons.tasks}
