@@ -109,5 +109,15 @@
     "status": "built",
     "timestamp": "2026-12-10T12:14:04.080Z",
     "promotedToProductionAt": "2026-12-10T12:38:15.956Z"
+  },
+  {
+    "versionName": "1.0.15",
+    "versionCode": 16,
+    "notes": "Saves platform, version and invite code on the first sign-in; ignores Play (not set) referrer.",
+    "fileName": "app-release.aab",
+    "fileSize": "6.54 MB",
+    "playTrack": "internal, production",
+    "status": "built",
+    "timestamp": "2026-12-10T13:23:33.664Z"
   }
 ]
