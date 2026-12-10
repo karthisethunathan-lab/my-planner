@@ -10,6 +10,6 @@ export const ADMIN_CONFIG = {
     'admin@fireapps.in'
   ],
   supportEmail: 'admin@fireapps.in',
-  appVersion: '1.0.12',
+  appVersion: '1.0.13',
   appBuildCode: 11
 };

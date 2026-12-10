@@ -88,5 +88,15 @@
     "playTrack": "internal",
     "status": "built",
     "timestamp": "2026-12-10T06:39:06.297Z"
+  },
+  {
+    "versionName": "1.0.13",
+    "versionCode": 14,
+    "notes": "Play Store badge on website, reset habits by month/year/all, phone notification panel fix, App update pushes, mobile month grid redesign, Day/Month switch, icon edit/delete.",
+    "fileName": "app-release.aab",
+    "fileSize": "6.52 MB",
+    "playTrack": "internal",
+    "status": "built",
+    "timestamp": "2026-12-10T07:21:30.787Z"
   }
 ]
