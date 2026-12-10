@@ -16,6 +16,12 @@
     "SystemBars": {
       "insetsHandling": "disable",
       "style": "DARK"
+    },
+    "PushNotifications": {
+      "presentationOptions": [
+        "sound",
+        "alert"
+      ]
     }
   }
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import './SidebarMenu.css';
+import PlayStoreBadge from './PlayStoreBadge';
 
 // Small stroke icons (24px grid, currentColor) so the menu reads cleanly in both themes.
 const Icon = ({ d, children }) => (
@@ -49,6 +50,7 @@ export default function SidebarMenu({
   onToggleTheme,
   isAdmin, onOpenAdmin,
   onOpenInfo, onOpenProfile, onLogout,
+  showPlayStore = false,
 }) {
   const onCloseRef = useRef(onClose);
   useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
@@ -110,6 +112,16 @@ export default function SidebarMenu({
           <Item icon={icons.terms} label="Terms & Conditions" onClick={() => onOpenInfo('terms')} trailing={<span className="sb-chevron">{icons.chevron}</span>} />
           <Item icon={icons.help} label="Help Center" onClick={() => onOpenInfo('help')} trailing={<span className="sb-chevron">{icons.chevron}</span>} />
           <Item icon={icons.about} label="About" onClick={() => onOpenInfo('about')} trailing={<span className="sb-chevron">{icons.chevron}</span>} />
+
+          {showPlayStore && (
+            <div className="sb-play-card">
+              <div className="sb-play-text">
+                <strong>Monthly Planner for Android</strong>
+                <span>Track your habits on the go.</span>
+              </div>
+              <PlayStoreBadge compact />
+            </div>
+          )}
         </nav>
 
         <footer className="sb-footer">

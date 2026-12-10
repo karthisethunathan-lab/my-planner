@@ -225,6 +225,7 @@ export function HabitsPage({ goals, progress, selectedYear, selectedMonth, daysI
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [ack, setAck] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [resetScope, setResetScope] = useState('month');
   const safeGoals = (goals || []).filter(g => g && g.id);
 
   const statsFor = (goal) => {
@@ -239,7 +240,7 @@ export function HabitsPage({ goals, progress, selectedYear, selectedMonth, daysI
 
   const doReset = async () => {
     setResetting(true);
-    await onResetHabits();
+    await onResetHabits(resetScope);
     setResetting(false); setConfirmOpen(false); setAck(false);
   };
 
@@ -301,9 +302,9 @@ export function HabitsPage({ goals, progress, selectedYear, selectedMonth, daysI
           <section className="hh-danger-zone">
             <div>
               <h3>Reset habits</h3>
-              <p>Remove every habit and its check marks from {monthLabel} and start fresh.</p>
+              <p>Clear habits and check marks for this month, this year, or everything, and start fresh.</p>
             </div>
-            <button type="button" className="hh-btn hh-btn-danger hh-btn-sm" onClick={() => { setAck(false); setConfirmOpen(true); }} disabled={isMonthLocked || safeGoals.length === 0}>
+            <button type="button" className="hh-btn hh-btn-danger hh-btn-sm" onClick={() => { setAck(false); setResetScope(isMonthLocked ? 'year' : 'month'); setConfirmOpen(true); }}>
               Reset
             </button>
           </section>
@@ -316,14 +317,31 @@ export function HabitsPage({ goals, progress, selectedYear, selectedMonth, daysI
         <div className="hh-overlay hh-confirm-overlay" onClick={() => !resetting && setConfirmOpen(false)}>
           <div className="hh-confirm" role="alertdialog" aria-modal="true" aria-labelledby="hh-reset-title" aria-describedby="hh-reset-desc" onClick={(e) => e.stopPropagation()}>
             <div className="hh-confirm-icon">{ICONS.warn}</div>
-            <h3 id="hh-reset-title">Reset all habits?</h3>
+            <h3 id="hh-reset-title">Reset habits</h3>
+            <div className="hh-scope" role="radiogroup" aria-label="What to reset">
+              {[
+                { id: 'month', title: 'Current month', sub: monthLabel, disabled: isMonthLocked },
+                { id: 'year', title: 'Current year', sub: `All of ${selectedYear}` },
+                { id: 'all', title: 'Full reset', sub: 'Every month, start from scratch' },
+              ].map(o => (
+                <button key={o.id} type="button" role="radio" aria-checked={resetScope === o.id} disabled={o.disabled || resetting}
+                  className={`hh-scope-option ${resetScope === o.id ? 'is-selected' : ''}`} onClick={() => { setResetScope(o.id); setAck(false); }}>
+                  <span className="hh-scope-radio" aria-hidden="true" />
+                  <span className="hh-scope-text"><strong>{o.title}</strong><span>{o.disabled ? 'Month is marked completed' : o.sub}</span></span>
+                </button>
+              ))}
+            </div>
             <div id="hh-reset-desc" className="hh-confirm-text">
-              <p>This will permanently remove from <strong>{monthLabel}</strong>:</p>
-              <ul>
-                <li>All {safeGoals.length} habit{safeGoals.length === 1 ? '' : 's'}</li>
-                <li>Every check mark and missed-day note for this month</li>
-              </ul>
-              <p>Later months with no check marks yet will also start empty. Earlier months are not changed. This can't be undone.</p>
+              {resetScope === 'month' && (
+                <p>Removes all habits, check marks and missed-day notes from <strong>{monthLabel}</strong>. Later months with no check marks yet will also start empty. Earlier months stay as they are.</p>
+              )}
+              {resetScope === 'year' && (
+                <p>Removes all habits, check marks and missed-day notes from <strong>every month of {selectedYear}</strong>, including months marked completed. Other years stay as they are.</p>
+              )}
+              {resetScope === 'all' && (
+                <p>Removes <strong>all habits, check marks and notes from every month</strong> you have ever tracked. Your account, level, XP, daily tasks and subscription are kept.</p>
+              )}
+              <p className="hh-confirm-strong">This can't be undone.</p>
             </div>
             <label className="hh-ack">
               <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />
@@ -332,7 +350,7 @@ export function HabitsPage({ goals, progress, selectedYear, selectedMonth, daysI
             <div className="hh-confirm-actions">
               <button type="button" className="hh-btn hh-btn-ghost" onClick={() => setConfirmOpen(false)} disabled={resetting}>Cancel</button>
               <button type="button" className="hh-btn hh-btn-danger-solid" onClick={doReset} disabled={!ack || resetting}>
-                {resetting ? 'Resetting…' : 'Reset habits'}
+                {resetting ? 'Resetting…' : resetScope === 'all' ? 'Reset everything' : resetScope === 'year' ? `Reset ${selectedYear}` : 'Reset month'}
               </button>
             </div>
           </div>

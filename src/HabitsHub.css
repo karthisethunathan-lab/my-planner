@@ -179,3 +179,16 @@
 @keyframes hhFade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes hhRise { from { transform: translateY(14px); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .hh-overlay, .hh-sheet, .hh-confirm { animation: none; } }
+
+/* reset scope picker */
+.hh-scope { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 12px; }
+.hh-scope-option { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 12px; border: 1.5px solid var(--hh-line); background: var(--hh-soft); color: var(--hh-text); font: inherit; text-align: left; cursor: pointer; }
+.hh-scope-option:disabled { opacity: .5; cursor: not-allowed; }
+.hh-scope-option.is-selected { border-color: #dc2626; background: color-mix(in srgb, #dc2626 6%, var(--hh-bg)); }
+.hh-scope-radio { width: 18px; height: 18px; flex-shrink: 0; border-radius: 50%; border: 2px solid var(--hh-line); box-sizing: border-box; }
+.hh-scope-option.is-selected .hh-scope-radio { border: 5px solid #dc2626; }
+.hh-scope-text { display: flex; flex-direction: column; gap: 1px; }
+.hh-scope-text strong { font-size: 14.5px; }
+.hh-scope-text span { font-size: 12.5px; color: var(--hh-sub); }
+.hh-confirm-strong { font-weight: 700; color: var(--hh-danger) !important; }
+.hh-confirm { max-height: 92dvh; overflow-y: auto; }

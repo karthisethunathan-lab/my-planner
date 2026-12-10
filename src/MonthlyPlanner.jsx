@@ -13,6 +13,8 @@ import InfoPage from './legal/InfoPage';
 import SidebarMenu from './SidebarMenu';
 import { AddHabitSheet, HabitsPage } from './HabitsHub';
 import { splitHabitName } from './habitsData';
+import { PLAY_STORE_URL } from './appLinks';
+import { openPlayStoreListing } from './services/appTelemetry';
 import HeatmapCalendar from './HeatmapCalendar';
 import MiniWidget from './MiniWidget';
 import LoadingScreen from './LoadingScreen';
@@ -50,7 +52,12 @@ const PW_ICONS = {
   checklist: <PwIcon><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2" /></PwIcon>,
   moon: <PwIcon><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></PwIcon>,
   cloud: <PwIcon><path d="M17.5 19H7a5 5 0 1 1 1.1-9.9A6 6 0 0 1 19.6 11a4 4 0 0 1-2.1 8z" /><path d="M12 13v5M9.5 15.5 12 13l2.5 2.5" /></PwIcon>,
-  phone: <PwIcon><rect x="6" y="2" width="12" height="20" rx="2.5" /><path d="M11 18h2" /></PwIcon>,
+};
+
+// Edit / delete icons for habit rows (matrix grid and single-day view)
+const ROW_ICONS = {
+  edit: <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>,
+  trash: <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18" /><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /></svg>,
 };
 
 // Completed daily tasks are kept for 7 days (today + the 6 days before), then dropped.
@@ -1048,11 +1055,42 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     }
   };
 
-  // Removes every habit, check mark and note from the selected month (later months without progress follow via propagation)
-  const handleResetHabits = async () => {
-    if (isMonthLocked) return;
-    setGoals([]); setProgress({}); setReasonNotes({});
-    await saveToFirebase([], {}, isMonthLocked, {});
+  // Reset habits. scope: "month" = the month being viewed, "year" = every month of that year, "all" = every month.
+  // Clears habits, check marks and missed-day notes (and unlocks those months). XP, badges, daily tasks
+  // and the subscription are not touched.
+  const handleResetHabits = async (scope = 'month') => {
+    if (scope === 'month') {
+      if (isMonthLocked) return;
+      setGoals([]); setProgress({}); setReasonNotes({});
+      await saveToFirebase([], {}, isMonthLocked, {});
+      return;
+    }
+    const inScope = (y) => scope === 'all' || y === selectedYear;
+    const empty = { goals: [], progress: {}, reasonNotes: {}, isLocked: false };
+    try {
+      if (isGuest) {
+        Object.keys(localStorage).forEach(k => {
+          const mm = k.match(/^guest_planner_data_(\d+)_(\d+)$/);
+          if (mm && inScope(Number(mm[1]))) localStorage.setItem(k, JSON.stringify(empty));
+        });
+        localStorage.setItem(`guest_planner_data_${selectedYear}_${selectedMonth}`, JSON.stringify(empty));
+        if (scope === 'all') saveGuestProfile({ lastConfiguredGoals: [] });
+      } else {
+        const snap = await getDocs(collection(db, "users", safeUserId, "planner_data"));
+        const writes = [];
+        snap.forEach(d => {
+          const y = Number(String(d.id).split('-')[0]);
+          if (inScope(y)) writes.push(setDoc(d.ref, empty, { merge: false }));
+        });
+        writes.push(setDoc(docRef, empty, { merge: false }));
+        await Promise.all(writes);
+        if (scope === 'all') await updateDoc(userProfileRef, { lastConfiguredGoals: [] });
+      }
+      setGoals([]); setProgress({}); setReasonNotes({}); setIsMonthLocked(false);
+    } catch (err) {
+      console.error('Reset habits failed:', err);
+      showAlert('Could not finish the reset. Check your connection and try again.', 'Reset failed', 'error');
+    }
   };
 
   const handleDeleteGoal = async (idToDelete) => {
@@ -1797,7 +1835,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
           { icon: PW_ICONS.checklist, title: 'Daily Tasks checklist', sub: 'A quick to-do list alongside your habits.' },
           { icon: PW_ICONS.moon, title: 'Dark mode', sub: 'Easy on the eyes, day or night.' },
           { icon: PW_ICONS.cloud, title: 'Private cloud sync', sub: 'Your planner on every device you sign in to.' },
-          ...(!Capacitor.isNativePlatform() ? [{ icon: PW_ICONS.phone, title: 'Android app', sub: 'Take your planner with you on the go.' }] : []),
         ];
         return (
           <div
@@ -1967,6 +2004,9 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                                   {a.title && <div className="notif-card-title">{a.title}</div>}
                                   <div className="notif-card-text">{a.body}</div>
                                   <div className="notif-card-time" title={a.ms ? new Date(a.ms).toLocaleString() : ''}>{formatAlertAge(a.ms) || a.timestamp}</div>
+                                  {a.deepLink === 'update' && Capacitor.isNativePlatform() && (
+                                    <button type="button" className="notif-update-btn" onClick={() => openPlayStoreListing()}>Update now</button>
+                                  )}
                                 </div>
                                 {isNew && <span className="notif-unread-dot" aria-label="New" />}
                               </div>
@@ -2058,6 +2098,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         xp={xp}
         activeView={currentActiveView}
         onNavigate={(view) => { setCurrentActiveView(view); setIsMenuOpen(false); }}
+        showPlayStore={!Capacitor.isNativePlatform()}
         dailyTaskCount={isPremium ? todaysChecklistTasks.length : 0}
         onDailyTasks={() => {
           setIsMenuOpen(false);
@@ -2312,7 +2353,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                         <h4>Get the Android app</h4>
                         <p className="sub-note">Your habits, progress and daily tasks on the go.</p>
                       </div>
-                      <a className="sub-btn sub-btn-outline sub-btn-inline" href="https://github.com/karthisethunathan-lab/my-planner/releases/download/v1.3.0/monthlyplanner.apk" download="monthlyplanner.apk">Download</a>
+                      <a className="sub-btn sub-btn-outline sub-btn-inline" href={PLAY_STORE_URL} target="_blank" rel="noopener noreferrer">Google Play</a>
                     </section>
                   )}
 
@@ -2634,13 +2675,16 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
 
               {windowWidth <= 768 && (
                 <div className="mobile-layout-control-banner">
-                  <button
-                    type="button"
-                    onClick={() => setMobileLayoutMode(mobileLayoutMode === 'matrix' ? 'daily' : 'matrix')}
-                    className="submenu-link-btn highlight-submenu-btn mobile-layout-toggle-cta"
-                  >
-                    {mobileLayoutMode === 'matrix' ? '🔄 Switch to Compact Single Day View' : '📅 View Full Month Calendar Grid'}
-                  </button>
+                  <div className="view-switch" role="tablist" aria-label="Choose view">
+                    <button type="button" role="tab" aria-selected={mobileLayoutMode !== 'matrix'} className={`view-switch-btn ${mobileLayoutMode !== 'matrix' ? 'is-active' : ''}`} onClick={() => setMobileLayoutMode('daily')}>
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2" /><path d="M3 9h18M8 2v4M16 2v4" /><rect x="9.5" y="12.5" width="5" height="5" rx="1" /></svg>
+                      Day
+                    </button>
+                    <button type="button" role="tab" aria-selected={mobileLayoutMode === 'matrix'} className={`view-switch-btn ${mobileLayoutMode === 'matrix' ? 'is-active' : ''}`} onClick={() => setMobileLayoutMode('matrix')}>
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2" /><path d="M3 9h18M8 2v4M16 2v4M3 15h18M9 9v12M15 9v12" /></svg>
+                      Month
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -2648,11 +2692,11 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
             {safeGoals.length === 0 ? (
               <div className="empty-metrics-fallback-box">No logged goals available for this timeline.</div>
             ) : (windowWidth > 768 || mobileLayoutMode === 'matrix') ? (
-              <div className="horizontal-table-container">
+              <div className={`horizontal-table-container ${windowWidth <= 768 ? 'is-mobile-grid' : ''}`}>
                 <table className="planner-data-table">
                   <thead>
                     <tr>
-                      <th rowSpan={2} className="sticky-goal-header">Goals & Actions</th>
+                      <th rowSpan={2} className="sticky-goal-header">Habits</th>
                       {weeksData.map((week, index) => (
                         <th key={`week-${index}`} colSpan={week.daysInThisWeek} className={`week-header week-theme-${week.weekNumber}`}>
                           <div className="week-header-title">Week {week.weekNumber} {weeksWithFiveDayStreak.has(week.weekNumber) && '🔥'}</div>
@@ -2720,7 +2764,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                             ) : (
                               <div className="goal-view-row" style={{ display: 'flex', alignItems: 'center' }}>
                                 {!isMonthLocked && !isLimitLocked && (
-                                  <span style={{ cursor: 'grab', marginRight: '8px', opacity: 0.4, fontSize: '14px' }}>⋮⋮</span>
+                                  <span className="goal-drag-handle" style={{ cursor: 'grab', marginRight: '8px', opacity: 0.4, fontSize: '14px' }}>⋮⋮</span>
                                 )}
                                 <div style={{ flex: 1, minWidth: 0 }}>
                                   <div className="goal-meta-wrapper">
@@ -2735,8 +2779,8 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                                   </div>
                                   {!isMonthLocked && !isLimitLocked && (
                                     <div className="row-action-buttons">
-                                      <button onClick={() => { setEditingId(goal.id); setEditingText(goal.name); setEditingFreqType(goal.frequencyType || 'daily'); setEditingFreqValue(goal.frequencyValue || 1); }} className="btn-edit">Edit</button>
-                                      <button onClick={() => handleDeleteGoal(goal.id)} className="btn-delete">Del</button>
+                                      <button type="button" onClick={() => { setEditingId(goal.id); setEditingText(goal.name); setEditingFreqType(goal.frequencyType || 'daily'); setEditingFreqValue(goal.frequencyValue || 1); }} className="row-icon-btn" aria-label={`Edit ${goal.name}`} title="Edit habit">{ROW_ICONS.edit}</button>
+                                      <button type="button" onClick={() => handleDeleteHabitWithConfirm(goal)} className="row-icon-btn is-danger" aria-label={`Delete ${goal.name}`} title="Delete habit">{ROW_ICONS.trash}</button>
                                     </div>
                                   )}
                                 </div>
@@ -2933,48 +2977,14 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                                   <span className="mobile-badge-freq">{goal.frequencyType === 'daily' ? 'Every day' : goal.frequencyType === 'alternate' ? 'Alternate Days' : `${goal.frequencyValue}x / ${goal.frequencyType}`}</span>
                                 )}
                                 {!isMonthLocked && !isLimitLocked && (
-                                  <div style={{ display: 'inline-flex', gap: '6px', marginLeft: '8px' }}>
-                                    <button 
-                                      type="button"
-                                      onClick={() => { setEditingId(goal.id); setEditingText(goal.name); setEditingFreqType(goal.frequencyType || 'daily'); setEditingFreqValue(goal.frequencyValue || 1); }} 
-                                      style={{ 
-                                        background: isDarkMode ? '#1e293b' : '#f1f5f9', 
-                                        border: `1px solid ${isDarkMode ? '#475569' : '#cbd5e1'}`, 
-                                        borderRadius: '6px',
-                                        cursor: 'pointer', 
-                                        fontSize: '15px', 
-                                        padding: '4px 8px',
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        color: isDarkMode ? '#cbd5e1' : '#334155'
-                                      }}
-                                      title="Edit Goal"
-                                    >
-                                      ✏️
+                                  <div className="row-icon-group">
+                                    <button type="button" className="row-icon-btn" aria-label={`Edit ${goal.name}`} title="Edit habit"
+                                      onClick={() => { setEditingId(goal.id); setEditingText(goal.name); setEditingFreqType(goal.frequencyType || 'daily'); setEditingFreqValue(goal.frequencyValue || 1); }}>
+                                      {ROW_ICONS.edit}
                                     </button>
-                                    <button 
-                                      type="button"
-                                      onClick={async () => {
-                                        if (await showConfirm(`Are you sure you want to delete "${goal.name}"?`, "Delete Habit")) {
-                                          handleDeleteGoal(goal.id);
-                                        }
-                                      }}
-                                      style={{ 
-                                        background: isDarkMode ? '#1e293b' : '#f1f5f9', 
-                                        border: `1px solid ${isDarkMode ? '#475569' : '#cbd5e1'}`, 
-                                        borderRadius: '6px',
-                                        cursor: 'pointer', 
-                                        fontSize: '15px', 
-                                        padding: '4px 8px',
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        color: isDarkMode ? '#cbd5e1' : '#334155'
-                                      }}
-                                      title="Delete Goal"
-                                    >
-                                      🗑️
+                                    <button type="button" className="row-icon-btn is-danger" aria-label={`Delete ${goal.name}`} title="Delete habit"
+                                      onClick={() => handleDeleteHabitWithConfirm(goal)}>
+                                      {ROW_ICONS.trash}
                                     </button>
                                   </div>
                                 )}

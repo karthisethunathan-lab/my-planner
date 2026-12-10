@@ -20,7 +20,23 @@ export default function NotificationsView() {
   const [body, setBody] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [deepLink, setDeepLink] = useState('');
-  const [audience, setAudience] = useState('all'); // all | premium | free | specific | version
+  const [audience, setAudience] = useState('all'); // all | premium | free | specific | version | outdated
+  const [messageKind, setMessageKind] = useState('announcement'); // announcement | update
+
+  // "App update": goes to app users on an older version, and tapping it opens the Google Play page
+  const switchKind = (kind) => {
+    setMessageKind(kind);
+    if (kind === 'update') {
+      setAudience('outdated');
+      setVersionFilter(ADMIN_CONFIG.appVersion);
+      setDeepLink('update');
+      if (!title.trim()) setTitle('A new update is ready');
+      if (!body.trim()) setBody(`Monthly Planner ${ADMIN_CONFIG.appVersion} is on Google Play with new features and fixes. Tap to update.`);
+    } else {
+      setAudience('all');
+      setDeepLink('');
+    }
+  };
   const [targetUserId, setTargetUserId] = useState('');
   const [versionFilter, setVersionFilter] = useState(ADMIN_CONFIG.appVersion);
   const [isScheduled, setIsScheduled] = useState(false);
@@ -110,6 +126,8 @@ export default function NotificationsView() {
       setBody('');
       setImageUrl('');
       setDeepLink('');
+      setMessageKind('announcement');
+      setAudience('all');
       setIsScheduled(false);
       setScheduledFor('');
       setShowConfirmModal(false);
@@ -150,6 +168,31 @@ export default function NotificationsView() {
           <h3 className="card-heading">Compose Announcement</h3>
           <form onSubmit={handleOpenConfirm}>
             <div className="form-group">
+              <label>Message Type</label>
+              <div className="audience-pill-selector">
+                {[
+                  { id: 'announcement', label: 'Announcement' },
+                  { id: 'update', label: 'App update' }
+                ].map(opt => (
+                  <button key={opt.id} type="button" className={`audience-pill ${messageKind === opt.id ? 'active' : ''}`} onClick={() => switchKind(opt.id)}>
+                    <span>{opt.label}</span>
+                  </button>
+                ))}
+              </div>
+              {messageKind === 'update' && (
+                <p style={{ fontSize: 12, color: 'var(--admin-text-muted)', margin: '8px 0 0' }}>
+                  Sent to app users whose installed version is older than the version below. Tapping the notification (or “Update now” in the app) opens the Google Play page.
+                </p>
+              )}
+            </div>
+
+            {messageKind === 'update' ? (
+              <div className="form-group">
+                <label>Latest Version</label>
+                <input type="text" placeholder="e.g. 1.0.13" value={versionFilter} onChange={(e) => setVersionFilter(e.target.value)} required />
+              </div>
+            ) : (
+            <div className="form-group">
               <label>Audience Target</label>
               <div className="audience-pill-selector">
                 {[
@@ -171,6 +214,7 @@ export default function NotificationsView() {
                 ))}
               </div>
             </div>
+            )}
 
             {audience === 'specific' && (
               <div className="form-group">
@@ -236,6 +280,7 @@ export default function NotificationsView() {
               <div className="form-group">
                 <label>Deep Link Screen</label>
                 <input
+                  disabled={messageKind === 'update'}
                   type="text"
                   placeholder="e.g. habits, matrix, workout"
                   value={deepLink}
@@ -317,6 +362,7 @@ export default function NotificationsView() {
               <div>
                 <strong>Audience:</strong> {audience.toUpperCase()}
                 {audience === 'version' && versionFilter ? ` (v${versionFilter})` : ''}
+                {audience === 'outdated' && versionFilter ? ` (older than v${versionFilter})` : ''}
                 {audience === 'specific' && targetUserId ? ` (${targetUserId})` : ''}
               </div>
               <div><strong>Title:</strong> {title}</div>

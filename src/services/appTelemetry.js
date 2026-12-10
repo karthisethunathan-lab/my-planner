@@ -3,6 +3,12 @@ import { App } from '@capacitor/app';
 import { PushNotifications } from '@capacitor/push-notifications';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase';
+import { PLAY_STORE_URL } from '../appLinks';
+
+// Opens the app's Google Play page (used by "update available" notifications)
+export function openPlayStoreListing() {
+  window.open(PLAY_STORE_URL, '_blank', 'noopener,noreferrer');
+}
 
 /**
  * Initializes app telemetry & push notifications on user login/launch.
@@ -100,6 +106,21 @@ async function registerNativePushNotifications(uid) {
       return;
     }
 
+    // The server sends to this channel; without it Android falls back to a low-priority default channel.
+    try {
+      await PushNotifications.createChannel({
+        id: 'planner_announcements',
+        name: 'Announcements & updates',
+        description: 'News and app updates from Monthly Planner',
+        importance: 4,
+        visibility: 1,
+        sound: 'default',
+        vibration: true,
+      });
+    } catch (e) {
+      console.warn('Could not create notification channel:', e);
+    }
+
     // Register with FCM
     await PushNotifications.register();
 
@@ -128,7 +149,9 @@ async function registerNativePushNotifications(uid) {
     PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
       console.log('Push notification action performed:', action);
       const data = action.notification?.data;
-      if (data?.screen) {
+      if (data?.screen === 'update') {
+        openPlayStoreListing();
+      } else if (data?.screen) {
         // Optional deep link navigation logic
         window.location.hash = data.screen;
       }

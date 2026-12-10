@@ -8,6 +8,7 @@ import {
   signInWithCredential
 } from 'firebase/auth';
 import { Capacitor } from '@capacitor/core';
+import PlayStoreBadge from './PlayStoreBadge';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
 import { auth, db } from './firebase';
@@ -340,6 +341,13 @@ const AuthScreen = ({ onContinueAsGuest, initialIsSignUp }) => {
         <button type="button" onClick={onContinueAsGuest} className="guest-link-btn" disabled={authLoading}>
           Just looking? <strong>Continue as Guest</strong>
         </button>
+
+        {!Capacitor.isNativePlatform() && (
+          <div className="auth-play-promo">
+            <span>Get the Android app</span>
+            <PlayStoreBadge />
+          </div>
+        )}
 
         <div style={{ marginTop: '16px', paddingTop: '12px', borderTop: '1px solid rgba(255,255,255,0.08)', textAlign: 'center', fontSize: '11.5px', color: '#64748b' }}>
           <span>Part of the </span>

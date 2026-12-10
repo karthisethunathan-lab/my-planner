@@ -1,0 +1,17 @@
+.play-badge {
+  display: inline-flex; align-items: center; gap: 10px; padding: 8px 16px 8px 12px; border-radius: 10px;
+  text-decoration: none; font-family: 'Inter', -apple-system, sans-serif; line-height: 1.1; box-sizing: border-box;
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+.play-badge:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(0,0,0,.18); }
+.play-badge:focus-visible { outline: 2px solid #207585; outline-offset: 3px; }
+.play-badge-dark { background: #0f172a; color: #fff; border: 1px solid #334155; }
+.play-badge-light { background: #fff; color: #0f172a; border: 1px solid #cbd5e1; }
+.play-badge-logo { width: 26px; height: 26px; flex-shrink: 0; }
+.play-badge-text { display: flex; flex-direction: column; text-align: left; }
+.play-badge-text small { font-size: 10px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; opacity: .85; }
+.play-badge-text strong { font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
+.play-badge.is-compact { padding: 6px 12px 6px 10px; gap: 8px; border-radius: 9px; }
+.play-badge.is-compact .play-badge-logo { width: 22px; height: 22px; }
+.play-badge.is-compact .play-badge-text strong { font-size: 15px; }
+.play-badge.is-compact .play-badge-text small { font-size: 9px; }

@@ -380,3 +380,7 @@
   .auth-central-card { padding: 30px 22px; }
   .auth-main-title { font-size: 26px; }
 }
+
+/* Google Play promo on the website login screen */
+.auth-play-promo { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 18px; padding-top: 16px; border-top: 1px solid #e2e8f0; }
+.auth-play-promo > span { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #64748b; }

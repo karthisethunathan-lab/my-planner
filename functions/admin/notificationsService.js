@@ -6,6 +6,17 @@ const DEAD_TOKEN_CODES = new Set([
   "messaging/invalid-registration-token"
 ]);
 
+// "1.0.9" vs "1.0.12" → -1 (numeric, part by part)
+function compareVersions(a, b) {
+  const pa = String(a).split(".").map(n => parseInt(n, 10) || 0);
+  const pb = String(b).split(".").map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d !== 0) return d < 0 ? -1 : 1;
+  }
+  return 0;
+}
+
 /**
  * Calculates matching recipients for a given audience filter.
  *
@@ -48,6 +59,9 @@ async function getMatchingUsers(filter) {
     users = users.filter(u => u.isPremium !== true);
   } else if (filter.audience === "version" && filter.versionFilter) {
     users = users.filter(u => u.appVersion === filter.versionFilter);
+  } else if (filter.audience === "outdated" && filter.versionFilter) {
+    // App users (Android/iOS) whose installed version is older than the given latest version
+    users = users.filter(u => u.platform && u.platform !== "web" && u.appVersion && compareVersions(u.appVersion, filter.versionFilter) < 0);
   }
 
   return users;
