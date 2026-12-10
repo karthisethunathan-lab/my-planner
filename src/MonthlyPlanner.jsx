@@ -1,5 +1,5 @@
 // src/MonthlyPlanner.jsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   RadialBarChart, RadialBar, PolarAngleAxis,
   PieChart, Pie, Cell, Tooltip, ResponsiveContainer,
@@ -23,6 +23,7 @@ import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { NativePurchases, PURCHASE_TYPE } from '@capgo/native-purchases';
 import { reportCrash } from './services/crashTelemetry';
+import { runBackHandlers } from './services/backStack';
 
 class PlannerErrorBoundary extends React.Component {
   constructor(props) { super(props); this.state = { hasError: false, errorMessage: '' }; }
@@ -53,6 +54,35 @@ const PW_ICONS = {
   moon: <PwIcon><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></PwIcon>,
   cloud: <PwIcon><path d="M17.5 19H7a5 5 0 1 1 1.1-9.9A6 6 0 0 1 19.6 11a4 4 0 0 1-2.1 8z" /><path d="M12 13v5M9.5 15.5 12 13l2.5 2.5" /></PwIcon>,
 };
+
+// Google Play Billing errors caused by the phone itself (no Play Store, outdated Play Store,
+// emulator, work profile). These are not app bugs, so they get a clear message and no crash report.
+function isPlayBillingUnavailableError(err) {
+  const code = String(err?.code || '').toUpperCase();
+  const msg = String(err?.message || '').toLowerCase();
+  return ['FEATURE_NOT_SUPPORTED', 'BILLING_UNAVAILABLE', 'SERVICE_UNAVAILABLE', 'SERVICE_DISCONNECTED'].includes(code)
+    || msg.includes('billing is not available')
+    || msg.includes('does not support productdetails')
+    || msg.includes('billing service unavailable')
+    || msg.includes('billing_unavailable');
+}
+const PLAY_BILLING_UNAVAILABLE_MSG = 'Google Play purchases are not available on this phone right now. Please update the Google Play Store app (open Play Store → Profile → Settings → About → Update Play Store), make sure you are signed in to Play Store, and try again. You can also upgrade from the website at monthlyplanner.fireapps.in.';
+
+// Month results popup: wording, icon and confetti depend on how much of the month was done
+function getMonthResultTier(pct, habitCount) {
+  if (!habitCount) return { key: 'empty', icon: '📘', title: 'Month closed', confetti: 0, accent: '#64748b',
+    message: 'No habits were tracked this month. Add a few small habits next month and start building momentum.' };
+  if (pct >= 90) return { key: 'outstanding', icon: '🏆', title: 'Outstanding month!', confetti: 120, accent: '#f48c24',
+    message: 'You hit almost every target. That is real consistency. Keep the same rhythm next month.' };
+  if (pct >= 70) return { key: 'great', icon: '🥇', title: 'Great month!', confetti: 45, accent: '#10b981',
+    message: 'Most of your targets are done. A little more consistency and next month can be your best yet.' };
+  if (pct >= 50) return { key: 'good', icon: '💪', title: 'Good effort', confetti: 0, accent: '#207585',
+    message: 'You completed more than half of your targets. Focus on the habits you missed most and build from here.' };
+  if (pct >= 25) return { key: 'building', icon: '🌱', title: 'Month wrapped up', confetti: 0, accent: '#207585',
+    message: 'Every check-in counts. Next month, try fewer habits or easier targets so they are simpler to keep.' };
+  return { key: 'restart', icon: '📘', title: 'Month closed', confetti: 0, accent: '#64748b',
+    message: 'This month did not go to plan, and that is okay. Start next month with one or two small habits you can do every day.' };
+}
 
 // Edit / delete icons for habit rows (matrix grid and single-day view)
 const ROW_ICONS = {
@@ -276,28 +306,52 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     }
   }, [user]);
 
-  useEffect(() => {
-    if (Capacitor.isNativePlatform()) {
-      const backButtonListener = App.addListener('backButton', () => {
-        if (customAlert.show) {
-          setCustomAlert(prev => ({ ...prev, show: false }));
-        } else if (customConfirm.show) {
-          customConfirm.resolve(false);
-          setCustomConfirm(prev => ({ ...prev, show: false, resolve: null }));
-        } else if (infoPage) {
-          setInfoPage(null);
-        } else if (isMenuOpen) {
-          setIsMenuOpen(false);
-        } else {
-          App.minimizeApp();
-        }
-      });
-
-      return () => {
-        backButtonListener.then(l => l.remove());
-      };
+  // Android back button: close the top-most layer first, then go back to the home screen,
+  // and only leave the app after a second press within 2 seconds on the home screen.
+  const [showExitHint, setShowExitHint] = useState(false);
+  const lastBackOnHomeRef = useRef(0);
+  const backHandlerRef = useRef(() => {});
+  // Refreshed after every render so the native listener always sees current state
+  useEffect(() => { backHandlerRef.current = () => {
+    if (runBackHandlers()) return;                       // sheets and dialogs inside child components
+    if (customConfirm.show) { customConfirm.resolve?.(false); setCustomConfirm(prev => ({ ...prev, show: false, resolve: null })); return; }
+    if (customAlert.show) { setCustomAlert(prev => ({ ...prev, show: false })); return; }
+    if (levelUpLevel) { setLevelUpLevel(null); return; }
+    if (showCelebrationPopup) { setShowCelebrationPopup(false); return; }
+    if (doubleClickModal.show) { setDoubleClickModal(prev => ({ ...prev, show: false })); return; }
+    if (isTrialExpiredPopupOpen) { setIsTrialExpiredPopupOpen(false); return; }
+    if (isPaywallOpen) { setIsPaywallOpen(false); return; }
+    if (isSubscriptionModalOpen) { setIsSubscriptionModalOpen(false); return; }
+    if (isProfileModalOpen) { setIsProfileModalOpen(false); return; }
+    if (isGoalModalOpen) { setIsGoalModalOpen(false); setHabitSheetSuggestion(null); return; }
+    if (showNotifications) { setShowNotifications(false); return; }
+    if (showMiniWidget) { setShowMiniWidget(false); return; }
+    if (infoPage) { setInfoPage(null); return; }
+    if (isMenuOpen) { setIsMenuOpen(false); return; }
+    if (editingId) { setEditingId(null); return; }
+    if (editingTaskId) { setEditingTaskId(null); return; }
+    if (currentActiveView !== 'matrix') { setCurrentActiveView('matrix'); window.scrollTo({ top: 0 }); return; }
+    const now = Date.now();
+    if (now - lastBackOnHomeRef.current < 2000) {
+      setShowExitHint(false);
+      App.minimizeApp();
+      return;
     }
-  }, [customAlert, customConfirm, infoPage, isMenuOpen]);
+    lastBackOnHomeRef.current = now;
+    setShowExitHint(true);
+  }; });
+
+  useEffect(() => {
+    if (!showExitHint) return undefined;
+    const t = setTimeout(() => setShowExitHint(false), 2000);
+    return () => clearTimeout(t);
+  }, [showExitHint]);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return undefined;
+    const listener = App.addListener('backButton', () => backHandlerRef.current());
+    return () => { listener.then(l => l.remove()).catch(() => {}); };
+  }, []);
 
   const verifyAndActivateGooglePlayPurchase = async (transaction) => {
     if (!transaction?.purchaseToken) {
@@ -1058,35 +1112,65 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   // Reset habits. scope: "month" = the month being viewed, "year" = every month of that year, "all" = every month.
   // Clears habits, check marks and missed-day notes (and unlocks those months). XP, badges, daily tasks
   // and the subscription are not touched.
+  // Each habit check-in earned 10 XP, so a reset takes back 10 XP for every check mark it removes.
+  // XP from daily tasks (5 each) is kept. Level and level badges follow from the new XP;
+  // all other badges are worked out from the month data, so they update on their own.
+  const XP_PER_CHECKIN = 10;
+  const countChecks = (prog) => Object.values(prog || {}).filter(v => v === true).length;
+  const takeBackHabitXp = async (removedChecks) => {
+    if (!removedChecks) return;
+    const nextXp = Math.max(0, xp - removedChecks * XP_PER_CHECKIN);
+    setXp(nextXp);
+    if (isGuest) saveGuestProfile({ xp: nextXp });
+    else await updateDoc(userProfileRef, { xp: nextXp });
+  };
+
   const handleResetHabits = async (scope = 'month') => {
     if (scope === 'month') {
       if (isMonthLocked) return;
+      const removed = countChecks(progress);
       setGoals([]); setProgress({}); setReasonNotes({});
       await saveToFirebase([], {}, isMonthLocked, {});
+      try { await takeBackHabitXp(removed); } catch (err) { console.error('XP update after reset failed:', err); }
       return;
     }
     const inScope = (y) => scope === 'all' || y === selectedYear;
     const empty = { goals: [], progress: {}, reasonNotes: {}, isLocked: false };
     try {
+      let removed = 0;
       if (isGuest) {
+        const currentKey = `guest_planner_data_${selectedYear}_${selectedMonth}`;
+        let sawCurrent = false;
         Object.keys(localStorage).forEach(k => {
           const mm = k.match(/^guest_planner_data_(\d+)_(\d+)$/);
-          if (mm && inScope(Number(mm[1]))) localStorage.setItem(k, JSON.stringify(empty));
+          if (mm && inScope(Number(mm[1]))) {
+            try { removed += countChecks(JSON.parse(localStorage.getItem(k) || '{}').progress); } catch { /* unreadable month */ }
+            if (k === currentKey) sawCurrent = true;
+            localStorage.setItem(k, JSON.stringify(empty));
+          }
         });
-        localStorage.setItem(`guest_planner_data_${selectedYear}_${selectedMonth}`, JSON.stringify(empty));
+        if (!sawCurrent) removed += countChecks(progress);
+        localStorage.setItem(currentKey, JSON.stringify(empty));
         if (scope === 'all') saveGuestProfile({ lastConfiguredGoals: [] });
       } else {
         const snap = await getDocs(collection(db, "users", safeUserId, "planner_data"));
         const writes = [];
+        let sawCurrent = false;
         snap.forEach(d => {
           const y = Number(String(d.id).split('-')[0]);
-          if (inScope(y)) writes.push(setDoc(d.ref, empty, { merge: false }));
+          if (inScope(y)) {
+            removed += countChecks(d.data()?.progress);
+            if (d.id === docRef.id) sawCurrent = true;
+            writes.push(setDoc(d.ref, empty, { merge: false }));
+          }
         });
+        if (!sawCurrent) removed += countChecks(progress);
         writes.push(setDoc(docRef, empty, { merge: false }));
         await Promise.all(writes);
         if (scope === 'all') await updateDoc(userProfileRef, { lastConfiguredGoals: [] });
       }
       setGoals([]); setProgress({}); setReasonNotes({}); setIsMonthLocked(false);
+      await takeBackHabitXp(removed);
     } catch (err) {
       console.error('Reset habits failed:', err);
       showAlert('Could not finish the reset. Check your connection and try again.', 'Reset failed', 'error');
@@ -1205,7 +1289,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       setIsLoading(true);
       const { isBillingSupported } = await NativePurchases.isBillingSupported();
       if (!isBillingSupported) {
-        showAlert("Google Play Billing is not supported or unavailable on this device.", "Billing Unavailable", "error");
+        showAlert(PLAY_BILLING_UNAVAILABLE_MSG, "Google Play unavailable", "warning");
         setIsLoading(false);
         return;
       }
@@ -1240,6 +1324,8 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       const errMsg = (err?.message || '').toLowerCase();
       if (errCode === 'USER_CANCELED' || errMsg.includes('cancel')) {
         showAlert("Subscription purchase cancelled.", "Purchase Cancelled", "info");
+      } else if (isPlayBillingUnavailableError(err)) {
+        showAlert(PLAY_BILLING_UNAVAILABLE_MSG, "Google Play unavailable", "warning");
       } else {
         console.error("IAP Checkout failed:", err);
         reportCrash({
@@ -1286,6 +1372,10 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       showAlert("🎉 Your Google Play subscription has been restored!", "Subscription Restored", "success");
     } catch (err) {
       console.error("Restore Play purchases failed:", err);
+      if (isPlayBillingUnavailableError(err)) {
+        showAlert(PLAY_BILLING_UNAVAILABLE_MSG, "Google Play unavailable", "warning");
+        return;
+      }
       reportCrash({
         message: `Play Restore Error: ${err?.message || 'Unknown error'}`,
         stack: err?.stack || null,
@@ -1574,9 +1664,10 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   };
 
   const handleLockMonthJourney = () => {
-    
     setIsMonthLocked(true);
-    const particlesArray = Array.from({ length: 120 }).map((_, i) => ({
+    // Confetti only for a month that earned it: lots at 90%+, a little at 70%+, none below
+    const confettiCount = getMonthResultTier(completionPercentage, safeGoals.length).confetti;
+    const particlesArray = Array.from({ length: confettiCount }).map((_, i) => ({
       id: i, left: Math.random() * 100, delay: Math.random() * 3, size: Math.random() * 8 + 6,
       color: ['#f48c24', '#207585', '#10b981', '#e11d48', '#7c3aed', '#ffeb3b'][Math.floor(Math.random() * 6)]
     }));
@@ -3339,13 +3430,47 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         />
       ))}
 
+      {showExitHint && <div className="exit-hint-toast" role="status">Press back again to exit</div>}
       {showCelebrationPopup && (
         <div className="celebration-full-screen-modal-overlay" onClick={() => setShowCelebrationPopup(false)}>
           <div className="confetti-sky-canvas-container" style={{ pointerEvents: 'none' }}>{confettiParticles.map(p => (<div key={p.id} className="confetti-particle-node" style={{ left: `${p.left}%`, animationDelay: `${p.delay}s`, backgroundColor: p.color, width: `${p.size}px`, height: `${p.size}px` }} />))}</div>
           <div className="celebration-card-popup-panel" onClick={e => e.stopPropagation()}>
-            <span className="celebration-badge-trophy-emblem" style={{ fontSize: '48px', marginBottom: '8px' }}>🏆</span><h2>Month Completed successfully!</h2><p>Excellent execution! You finalized your tracking matrix logs for <strong>{months[selectedMonth]} {selectedYear}</strong> with a progress score of <strong>{completionPercentage}%</strong>.</p>
-            <div className="celebration-popup-stats-row"><div className="stat-pop-box"><span className="stat-pop-val">{safeGoals.length}</span><span className="stat-pop-lbl">Habits Tracked</span></div><div className="stat-pop-box"><span className="stat-pop-val" style={{ color: statusClass === 'status-text-excellent' || statusClass === 'status-text-good' ? '#10b981' : '#f48c24' }}>{statusText}</span><span className="stat-pop-lbl">Performance Rank</span></div></div>
-            <button onClick={() => setShowCelebrationPopup(false)} className="btn-close-celebration-popup">Return to Workspace</button>
+            {(() => {
+              const tier = getMonthResultTier(completionPercentage, safeGoals.length);
+              const ranked = [...radialData].filter(g => g.target > 0).sort((x, y) => y.value - x.value);
+              const best = ranked[0];
+              const weakest = ranked.length > 1 ? ranked[ranked.length - 1] : null;
+              return (
+                <div className={`month-result month-result-${tier.key}`}>
+                  <span className="month-result-icon" aria-hidden="true">{tier.icon}</span>
+                  <h2>{tier.title}</h2>
+                  <p className="month-result-sub">{months[selectedMonth]} {selectedYear} is now marked as completed.</p>
+                  {safeGoals.length > 0 && (
+                    <div className="month-result-score" style={{ '--mr-accent': tier.accent }}>
+                      <div className="month-result-pct">{completionPercentage}%</div>
+                      <div className="month-result-bar"><span style={{ width: `${Math.min(100, completionPercentage)}%` }} /></div>
+                      <div className="month-result-count">{totalMonthCompleted} of {totalMonthTarget} check-ins done</div>
+                    </div>
+                  )}
+                  <p className="month-result-msg">{tier.message}</p>
+                  {safeGoals.length > 0 && (
+                    <div className="celebration-popup-stats-row">
+                      <div className="stat-pop-box"><span className="stat-pop-val">{safeGoals.length}</span><span className="stat-pop-lbl">Habits tracked</span></div>
+                      <div className="stat-pop-box"><span className="stat-pop-val" style={{ color: tier.accent }}>{statusText}</span><span className="stat-pop-lbl">Result</span></div>
+                    </div>
+                  )}
+                  {best && best.value > 0 && (
+                    <div className="month-result-habits">
+                      <div><span>Strongest habit</span><strong>{best.name}</strong><em>{best.value}%</em></div>
+                      {weakest && weakest.name !== best.name && weakest.value < best.value && (
+                        <div><span>Needs attention</span><strong>{weakest.name}</strong><em>{weakest.value}%</em></div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+            <button onClick={() => setShowCelebrationPopup(false)} className="btn-close-celebration-popup">Done</button>
           </div>
         </div>
       )}

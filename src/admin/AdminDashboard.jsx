@@ -8,6 +8,7 @@ import TrafficView from './views/TrafficView';
 import NotificationsView from './views/NotificationsView';
 import VersionsView from './views/VersionsView';
 import CrashesView from './views/CrashesView';
+import PromotionView from './views/PromotionView';
 import {
   IconDashboard,
   IconStar,
@@ -23,6 +24,7 @@ import {
   IconZap,
   IconMenu,
   IconX,
+  IconSend,
 } from './icons';
 import './AdminDashboard.css';
 
@@ -162,6 +164,14 @@ export default function AdminDashboard({ user, userRole, isDarkMode, toggleTheme
             </button>
 
             <button
+              className={`nav-item ${activeTab === 'promotion' ? 'active' : ''}`}
+              onClick={() => handleTabSelect('promotion')}
+            >
+              <span className="nav-icon"><IconSend width={17} height={17} /></span>
+              <span className="nav-label">Promotion</span>
+            </button>
+
+            <button
               className={`nav-item ${activeTab === 'crashes' ? 'active' : ''}`}
               onClick={() => handleTabSelect('crashes')}
             >
@@ -215,6 +225,7 @@ export default function AdminDashboard({ user, userRole, isDarkMode, toggleTheme
                 {activeTab === 'notifications' && 'Broadcast Push Notifications'}
                 {activeTab === 'versions' && 'App Version & Release Tracking'}
                 {activeTab === 'crashes' && 'In-App Error & Crash Telemetry'}
+                {activeTab === 'promotion' && 'Promotion & Invites'}
               </h1>
             </div>
 
@@ -287,6 +298,10 @@ export default function AdminDashboard({ user, userRole, isDarkMode, toggleTheme
 
             {activeTab === 'crashes' && (
               <CrashesView />
+            )}
+
+            {activeTab === 'promotion' && (
+              <PromotionView />
             )}
           </section>
         </main>

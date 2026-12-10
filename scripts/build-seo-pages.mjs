@@ -196,6 +196,7 @@ const robots = `User-agent: *
 Allow: /
 Disallow: /api/
 Disallow: /admin
+Disallow: /i/
 
 Sitemap: ${SITE}/sitemap.xml
 `;

@@ -4,6 +4,7 @@ import { PushNotifications } from '@capacitor/push-notifications';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { PLAY_STORE_URL } from '../appLinks';
+import { getReferral } from './referral';
 
 // Opens the app's Google Play page (used by "update available" notifications)
 export function openPlayStoreListing() {
@@ -52,6 +53,14 @@ export async function initializeUserTelemetry(user) {
 
     if (userDocSnap.exists()) {
       const data = userDocSnap.data();
+
+      // Record once where this user came from (invite code, campaign or organic Play install)
+      if (!data.referral) {
+        try {
+          const r = await getReferral();
+          if (r && (r.code || r.source)) updatePayload.referral = r;
+        } catch { /* never block sign-in on this */ }
+      }
 
       // Ensure firstSignUpDate exists
       if (!data.firstSignUpDate) {

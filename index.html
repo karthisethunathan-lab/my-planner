@@ -11,6 +11,27 @@
   <meta name="theme-color" content="#207585" />
 
   <title>Monthly Planner – Free Habit Tracker &amp; Monthly Habit Planner App</title>
+  <!-- Invite links: /i/CODE (or ?ref=CODE). Android phones go straight to Google Play with the code
+       in the install referrer; everyone else opens the web app with the code remembered. -->
+  <script>
+    (function () {
+      try {
+        var m = location.pathname.match(/^\/i\/([A-Za-z0-9]{4,12})\/?$/);
+        var q = new URLSearchParams(location.search);
+        var code = m ? m[1].toUpperCase() : (q.get('ref') || '').toUpperCase();
+        var src = q.get('utm_source') || (m ? 'whatsapp' : '');
+        if (!code && !src) return;
+        localStorage.setItem('mp_invite', JSON.stringify({ code: code || null, source: src || 'invite_link', medium: q.get('utm_medium') || 'invite', campaign: q.get('utm_campaign') || (m ? 'friends_family' : null), at: new Date().toISOString() }));
+        var isApp = location.hostname === 'localhost' && /Android/i.test(navigator.userAgent) && !location.port;
+        if (m && /Android/i.test(navigator.userAgent) && !isApp) {
+          var ref = 'utm_source=' + encodeURIComponent(src || 'whatsapp') + '&utm_medium=invite&utm_campaign=friends_family&utm_content=' + code;
+          location.replace('https://play.google.com/store/apps/details?id=com.fireapps.monthlyplanner&referrer=' + encodeURIComponent(ref));
+          return;
+        }
+        if (m) history.replaceState(null, '', '/');
+      } catch (e) { /* never block the page */ }
+    })();
+  </script>
   <meta name="description" content="Track daily habits on a simple monthly grid. Set daily, weekly or monthly goals, build streaks, earn badges and sync free across web and Android. No credit card needed." />
   <meta name="robots" content="index, follow, max-image-preview:large" />
   <meta name="google-site-verification" content="d-XDZvuf-MSTL3P6dQV0_bettvG8uZsIJ1UucoXAppo" />

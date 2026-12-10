@@ -2,5 +2,6 @@ User-agent: *
 Allow: /
 Disallow: /api/
 Disallow: /admin
+Disallow: /i/
 
 Sitemap: https://monthlyplanner.fireapps.in/sitemap.xml

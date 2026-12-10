@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import './HabitsHub.css';
+import { pushBackHandler } from './services/backStack';
 import { HABIT_CATEGORIES, HABIT_SUGGESTIONS_POOL, splitHabitName, isHabitAdded, describeFrequency } from './habitsData';
 
 const normalize = (s) => (s || '').toLowerCase().trim();
@@ -106,6 +107,18 @@ export function AddHabitSheet({ open, onClose, isDarkMode, fullScreen, goals, da
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
+
+  // Android back: step 2 goes back to step 1 (unless it was opened from a suggestion), otherwise close
+  const stepRef = useRef(step);
+  useEffect(() => { stepRef.current = step; }, [step]);
+  useEffect(() => {
+    if (!open) return undefined;
+    return pushBackHandler(() => {
+      if (stepRef.current === 'configure' && !initialSuggestion) setStep('pick');
+      else onCloseRef.current();
+      return true;
+    });
+  }, [open, initialSuggestion]);
 
   if (!open) return null;
 
@@ -238,6 +251,11 @@ export function HabitsPage({ goals, progress, selectedYear, selectedMonth, daysI
     return { done, target, pct: target ? Math.min(100, Math.round((done / target) * 100)) : 0 };
   };
 
+  useEffect(() => {
+    if (!confirmOpen) return undefined;
+    return pushBackHandler(() => { if (!resetting) setConfirmOpen(false); return true; });
+  }, [confirmOpen, resetting]);
+
   const doReset = async () => {
     setResetting(true);
     await onResetHabits(resetScope);
@@ -339,8 +357,9 @@ export function HabitsPage({ goals, progress, selectedYear, selectedMonth, daysI
                 <p>Removes all habits, check marks and missed-day notes from <strong>every month of {selectedYear}</strong>, including months marked completed. Other years stay as they are.</p>
               )}
               {resetScope === 'all' && (
-                <p>Removes <strong>all habits, check marks and notes from every month</strong> you have ever tracked. Your account, level, XP, daily tasks and subscription are kept.</p>
+                <p>Removes <strong>all habits, check marks and notes from every month</strong> you have ever tracked. Your account, daily tasks and subscription are kept.</p>
               )}
+              <p>The 10 XP earned for each removed check mark is taken back, so your level and badges may go down. XP from daily tasks is kept.</p>
               <p className="hh-confirm-strong">This can't be undone.</p>
             </div>
             <label className="hh-ack">

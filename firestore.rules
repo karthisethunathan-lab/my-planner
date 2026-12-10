@@ -51,6 +51,11 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    // Promotion: friends & family invite list (names, WhatsApp numbers). Admin only.
+    match /promo_contacts/{contactId} {
+      allow read, write: if isAdmin();
+    }
+
     match /app_crashes/{crashId} {
       // Allow client devices to log bounded crash telemetry without exposing read/update/delete
       allow create: if request.resource.data.keys().hasAll(['message', 'timestamp'])
