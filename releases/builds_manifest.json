@@ -105,8 +105,9 @@
     "notes": "Tiered month results, Android back button navigation, reset takes back habit XP, Play Billing unavailable handling, install referrer for invite tracking.",
     "fileName": "app-release.aab",
     "fileSize": "6.54 MB",
-    "playTrack": "internal",
+    "playTrack": "internal, production",
     "status": "built",
-    "timestamp": "2026-12-10T12:14:04.080Z"
+    "timestamp": "2026-12-10T12:14:04.080Z",
+    "promotedToProductionAt": "2026-12-10T12:38:15.956Z"
   }
 ]
