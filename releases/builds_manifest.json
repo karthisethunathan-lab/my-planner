@@ -98,5 +98,15 @@
     "playTrack": "internal",
     "status": "built",
     "timestamp": "2026-12-10T07:21:30.787Z"
+  },
+  {
+    "versionName": "1.0.14",
+    "versionCode": 15,
+    "notes": "Tiered month results, Android back button navigation, reset takes back habit XP, Play Billing unavailable handling, install referrer for invite tracking.",
+    "fileName": "app-release.aab",
+    "fileSize": "6.54 MB",
+    "playTrack": "internal",
+    "status": "built",
+    "timestamp": "2026-12-10T12:14:04.080Z"
   }
 ]
