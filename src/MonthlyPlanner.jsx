@@ -73,7 +73,7 @@ function getMonthResultTier(pct, habitCount) {
   if (!habitCount) return { key: 'empty', icon: '📘', title: 'Month closed', confetti: 0, accent: '#64748b',
     message: 'No habits were tracked this month. Add a few small habits next month and start building momentum.' };
   if (pct >= 90) return { key: 'outstanding', icon: '🏆', title: 'Outstanding month!', confetti: 120, accent: '#f48c24',
-    message: 'You hit almost every target. That is real consistency. Keep the same rhythm next month.' };
+    message: "You hit almost every target. That's real consistency. Keep the same rhythm next month." };
   if (pct >= 70) return { key: 'great', icon: '🥇', title: 'Great month!', confetti: 45, accent: '#10b981',
     message: 'Most of your targets are done. A little more consistency and next month can be your best yet.' };
   if (pct >= 50) return { key: 'good', icon: '💪', title: 'Good effort', confetti: 0, accent: '#207585',
@@ -81,7 +81,7 @@ function getMonthResultTier(pct, habitCount) {
   if (pct >= 25) return { key: 'building', icon: '🌱', title: 'Month wrapped up', confetti: 0, accent: '#207585',
     message: 'Every check-in counts. Next month, try fewer habits or easier targets so they are simpler to keep.' };
   return { key: 'restart', icon: '📘', title: 'Month closed', confetti: 0, accent: '#64748b',
-    message: 'This month did not go to plan, and that is okay. Start next month with one or two small habits you can do every day.' };
+    message: "This month didn't go as planned, and that's okay. Start next month with one or two small habits you can do every day." };
 }
 
 // Edit / delete icons for habit rows (matrix grid and single-day view)
