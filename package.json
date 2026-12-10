@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build:legal": "node scripts/build-legal-pages.mjs",
-    "build": "node scripts/build-legal-pages.mjs && vite build",
+    "build": "node scripts/build-legal-pages.mjs && node scripts/build-seo-pages.mjs && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
     "register-build": "node scripts/register_build.cjs",

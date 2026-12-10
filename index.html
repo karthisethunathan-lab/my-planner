@@ -6,57 +6,70 @@
   <link rel="icon" type="image/png" href="/favicon.png" />
   <link rel="apple-touch-icon" href="/favicon.png" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="canonical" href="https://monthlyplanner.web.app" />
+  <link rel="canonical" href="https://monthlyplanner.fireapps.in/" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  
-  <meta name="description" content="Monthly Planner - Secure Habit Tracker & Routines Matrix. Manage your daily habits, build streaks, and sync your progress on web and Android." />
-  <meta name="keywords" content="monthly planner, habit tracker, routines, daily checklist, matrix planner, habit consistency, monthlyplanner" />
+  <meta name="theme-color" content="#207585" />
+
+  <title>Monthly Planner – Free Habit Tracker &amp; Monthly Habit Planner App</title>
+  <meta name="description" content="Track daily habits on a simple monthly grid. Set daily, weekly or monthly goals, build streaks, earn badges and sync free across web and Android. No credit card needed." />
+  <meta name="robots" content="index, follow, max-image-preview:large" />
   <meta name="google-site-verification" content="d-XDZvuf-MSTL3P6dQV0_bettvG8uZsIJ1UucoXAppo" />
-  
-  <!-- Open Graph / Facebook -->
+  <meta name="application-name" content="Monthly Planner" />
+
+  <!-- Open Graph -->
   <meta property="og:type" content="website" />
-  <meta property="og:url" content="https://monthlyplanner.web.app" />
-  <meta property="og:title" content="Monthly Planner - Secure Habit Tracker & Routines Matrix" />
-  <meta property="og:description" content="Manage your daily habits, build consistent routines, and sync your progress on Web and Android with secure analytics." />
-  <meta property="og:image" content="https://monthlyplanner.web.app/logo.png" />
+  <meta property="og:site_name" content="Monthly Planner" />
+  <meta property="og:url" content="https://monthlyplanner.fireapps.in/" />
+  <meta property="og:title" content="Monthly Planner – Free Habit Tracker &amp; Monthly Habit Planner" />
+  <meta property="og:description" content="Track daily habits on a simple monthly grid, build streaks and sync across web and Android." />
+  <meta property="og:image" content="https://monthlyplanner.fireapps.in/logo.png" />
+  <meta property="og:locale" content="en_IN" />
 
   <!-- Twitter -->
-  <meta property="twitter:card" content="summary_large_image" />
-  <meta property="twitter:url" content="https://monthlyplanner.web.app" />
-  <meta property="twitter:title" content="Monthly Planner - Secure Habit Tracker & Routines Matrix" />
-  <meta property="twitter:description" content="Manage your daily habits, build consistent routines, and sync your progress on Web and Android with secure analytics." />
-  <meta property="twitter:image" content="https://monthlyplanner.web.app/logo.png" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="Monthly Planner – Free Habit Tracker &amp; Monthly Habit Planner" />
+  <meta name="twitter:description" content="Track daily habits on a simple monthly grid, build streaks and sync across web and Android." />
+  <meta name="twitter:image" content="https://monthlyplanner.fireapps.in/logo.png" />
 
-  <!-- JSON-LD Structured Data -->
+  <!-- Structured data -->
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "SoftwareApplication",
-    "name": "Monthly Planner",
-    "operatingSystem": "Android, Web Browser",
-    "applicationCategory": "ProductivityApplication, HealthApplication",
-    "offers": {
-      "@type": "Offer",
-      "price": "0.00",
-      "priceCurrency": "USD"
-    },
-    "author": {
-      "@type": "Organization",
-      "name": "FIREAPPS",
-      "url": "https://www.fireapps.in"
-    },
-    "publisher": {
-      "@type": "Organization",
-      "name": "FIREAPPS",
-      "url": "https://www.fireapps.in"
-    },
-    "description": "Secure Habit Tracker & Routines Matrix. Track streaks, plan custom routines, track workouts, and view visual check-in heatmaps.",
-    "downloadUrl": "https://github.com/karthisethunathan-lab/my-planner/releases/download/v1.3.0/monthlyplanner.apk",
-    "featureList": "Interactive Monthly Matrix Grid, Daily checklist, Workout tracker, Streak badges, Visual analytics"
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://monthlyplanner.fireapps.in/#website",
+        "url": "https://monthlyplanner.fireapps.in/",
+        "name": "Monthly Planner",
+        "alternateName": ["MonthlyPlanner", "Monthly Planner Habit Tracker"],
+        "publisher": { "@id": "https://www.fireapps.in/#org" }
+      },
+      {
+        "@type": "Organization",
+        "@id": "https://www.fireapps.in/#org",
+        "name": "FireApps",
+        "url": "https://www.fireapps.in",
+        "logo": "https://monthlyplanner.fireapps.in/logo.png"
+      },
+      {
+        "@type": ["SoftwareApplication", "WebApplication"],
+        "@id": "https://monthlyplanner.fireapps.in/#app",
+        "name": "Monthly Planner",
+        "url": "https://monthlyplanner.fireapps.in/",
+        "applicationCategory": "LifestyleApplication",
+        "operatingSystem": "Android, Web",
+        "browserRequirements": "Requires JavaScript",
+        "installUrl": "https://play.google.com/store/apps/details?id=com.fireapps.monthlyplanner",
+        "image": "https://monthlyplanner.fireapps.in/logo.png",
+        "description": "Habit tracker with a monthly grid: daily, weekly and monthly habit goals, streaks, badges, daily task list and sync across web and Android.",
+        "featureList": "Monthly habit grid, Daily, weekly, monthly and alternate-day goals, Streaks and 24 achievement badges, Daily task list, Dark mode, Sync across web and Android",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "INR" },
+        "publisher": { "@id": "https://www.fireapps.in/#org" }
+      }
+    ]
   }
   </script>
 
-  <title>Monthly Planner - Secure Habit Tracker & Routines Matrix</title>
   <!-- Razorpay is only needed when the user taps Pay; load it without blocking first paint -->
   <script src="https://checkout.razorpay.com/v1/checkout.js" defer></script>
   <!-- Instant splash shown until React mounts (mirrors src/LoadingScreen.css) -->

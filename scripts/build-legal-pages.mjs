@@ -41,6 +41,7 @@ function page(doc, otherHref, otherTitle) {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${esc(doc.title)} - ${esc(LEGAL_META.appName)}</title>
+  <link rel="canonical" href="https://monthlyplanner.fireapps.in/${doc.id}/">
   <link rel="icon" type="image/png" href="/favicon.png">
   <meta name="description" content="${esc(DESCRIPTIONS[doc.id])}">
   <style>
