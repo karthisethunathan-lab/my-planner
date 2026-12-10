@@ -78,5 +78,15 @@
     "playTrack": "internal",
     "status": "built",
     "timestamp": "2026-12-09T15:57:53.683Z"
+  },
+  {
+    "versionName": "1.0.12",
+    "versionCode": 13,
+    "notes": "My Habits page with suggestions and reset, two-step Add Habit, compact phone layout, local-currency prices, redesigned Manage Subscription.",
+    "fileName": "app-release.aab",
+    "fileSize": "6.52 MB",
+    "playTrack": "internal",
+    "status": "built",
+    "timestamp": "2026-12-10T06:39:06.297Z"
   }
 ]
