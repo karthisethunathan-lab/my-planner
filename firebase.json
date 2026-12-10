@@ -63,7 +63,7 @@
       },
       {
         "source": "/i/**",
-        "destination": "/invite.html"
+        "function": "inviteLink"
       },
       {
         "source": "**",

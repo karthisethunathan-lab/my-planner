@@ -839,3 +839,26 @@ exports.adminApi = onRequest({
         });
     }
 });
+
+/**
+ * Invite links /i/CODE. Android phones get a server redirect straight to the Play Store with the
+ * invite code in the install referrer: a server redirect after the tap in WhatsApp keeps that tap,
+ * so Chrome hands it to the Play Store app (a JS redirect on a loaded page does not).
+ * Everyone else (iPhone, computers, link-preview bots) goes to the website with ?ref=CODE,
+ * which the page remembers for the next sign-in.
+ */
+exports.inviteLink = onRequest({ cors: false }, (req, res) => {
+    const m = (req.path || "").match(/^\/i\/([A-Za-z0-9]{4,12})\/?$/);
+    const code = m ? m[1].toUpperCase() : "";
+    const rawSrc = String(req.query.utm_source || "whatsapp");
+    const src = /^[a-z0-9_.-]{1,40}$/i.test(rawSrc) ? rawSrc : "whatsapp";
+    const ua = String(req.headers["user-agent"] || "");
+    res.set("Cache-Control", "private, no-store");
+    res.set("Vary", "User-Agent");
+    if (code && /Android/i.test(ua)) {
+        const ref = `utm_source=${src}&utm_medium=invite&utm_campaign=friends_family&utm_content=${code}`;
+        res.redirect(302, `https://play.google.com/store/apps/details?id=com.fireapps.monthlyplanner&referrer=${encodeURIComponent(ref)}`);
+        return;
+    }
+    res.redirect(302, code ? `/?ref=${code}&utm_source=${encodeURIComponent(src)}` : "/");
+});

@@ -11,7 +11,8 @@
   <meta name="theme-color" content="#207585" />
 
   <title>Monthly Planner – Free Habit Tracker &amp; Monthly Habit Planner App</title>
-  <!-- Invite codes from ?ref=CODE (and /i/CODE in dev) are remembered for the next sign-in. -->
+  <!-- Invite codes from ?ref=CODE are remembered for the next sign-in. Live /i/CODE links are
+       handled by the inviteLink function (Android: straight to Google Play; others: here with ?ref). -->
   <script>
     (function () {
       try {
@@ -20,9 +21,9 @@
         var code = m ? m[1].toUpperCase() : (q.get('ref') || '').toUpperCase();
         var src = q.get('utm_source') || (m ? 'whatsapp' : '');
         if (!code && !src) return;
-        localStorage.setItem('mp_invite', JSON.stringify({ code: code || null, source: src || 'invite_link', medium: q.get('utm_medium') || 'invite', campaign: q.get('utm_campaign') || (m ? 'friends_family' : null), at: new Date().toISOString() }));
-        // On the live site /i/CODE is served public/invite.html (Play button on Android); this only runs in dev
-        if (m) history.replaceState(null, '', '/');
+        localStorage.setItem('mp_invite', JSON.stringify({ code: code || null, source: src || 'invite_link', medium: q.get('utm_medium') || 'invite', campaign: q.get('utm_campaign') || (code ? 'friends_family' : null), at: new Date().toISOString() }));
+        // /i/CODE only reaches this page in dev; live it goes through the inviteLink function
+        if (code) history.replaceState(null, '', '/');
       } catch (e) { /* never block the page */ }
     })();
   </script>
