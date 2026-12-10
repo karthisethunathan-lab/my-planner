@@ -21,7 +21,8 @@ I'd really love it if you try it and tell me what you think 🙏
 const STATUS = {
   new: { label: 'Not invited', cls: 'is-new' },
   invited: { label: 'Invited', cls: 'is-invited' },
-  joined: { label: 'Joined', cls: 'is-joined' },
+  joined: { label: 'Installed app', cls: 'is-joined' },
+  web: { label: 'Using website', cls: 'is-web' },
   declined: { label: 'Not interested', cls: 'is-declined' },
 };
 
@@ -98,27 +99,45 @@ export default function PromotionView() {
 
   const flash = (msg) => { setNotice(msg); setTimeout(() => setNotice(''), 2500); };
 
-  // Contacts whose invite code shows up on a user's profile (saved by the app at sign-in) are marked as joined
+  // A contact's invite code is saved on the profile of whoever signs in after opening their link.
+  // Android (installed from the Play link) counts as "Installed app"; anything else (iPhone or a
+  // computer, which open the website) is "Using website". An account made before the invite is
+  // flagged as an existing user. Statuses you set by hand are left alone, except "Invited".
   const syncJoined = async (list) => {
-    const pending = list.filter(c => c.status !== 'joined' || c.statusSource !== 'auto');
-    const codes = pending.map(c => c.code);
+    const checkable = list.filter(c => c.statusSource === 'auto' || c.status === 'new' || c.status === 'invited');
+    const codes = checkable.map(c => c.code);
     const found = {};
     for (let i = 0; i < codes.length; i += 30) {
       const chunk = codes.slice(i, i + 30);
       if (!chunk.length) continue;
       const snap = await getDocs(query(collection(db, 'users'), where('referral.code', 'in', chunk)));
-      snap.forEach(u => { const d = u.data(); found[d.referral.code] = { uid: u.id, platform: d.referral.platform || d.platform || '', at: d.referral.capturedAt || d.firstSignUpDate || new Date().toISOString() }; });
+      snap.forEach(u => {
+        const d = u.data();
+        found[d.referral.code] = {
+          uid: u.id,
+          platform: d.referral.platform || d.platform || 'web',
+          at: d.referral.capturedAt || new Date().toISOString(),
+          accountCreated: d.firstSignUpDate || d.createdAt || null,
+        };
+      });
     }
     const updates = [];
+    let newlyJoined = 0;
     const next = list.map(c => {
       const hit = found[c.code];
-      if (!hit) return c;
-      const patch = { status: 'joined', statusSource: 'auto', joinedAt: hit.at, joinedUserId: hit.uid, joinedPlatform: hit.platform };
+      if (!hit || !checkable.includes(c)) return c;
+      const status = hit.platform === 'android' ? 'joined' : 'web';
+      const since = c.invitedAt || c.createdAt;
+      const existingUser = !!(hit.accountCreated && since && hit.accountCreated < since);
+      const patch = { status, statusSource: 'auto', joinedAt: hit.at, joinedUserId: hit.uid, joinedPlatform: hit.platform, existingUser };
+      const changed = Object.keys(patch).some(k => c[k] !== patch[k]);
+      if (!changed) return c;
+      if (c.status !== status) newlyJoined++;
       updates.push(updateDoc(doc(db, 'promo_contacts', c.id), patch));
       return { ...c, ...patch };
     });
     await Promise.all(updates);
-    return { next, newlyJoined: updates.length };
+    return { next, newlyJoined };
   };
 
   const load = async (withSync = true) => {
@@ -135,7 +154,7 @@ export default function PromotionView() {
         setSyncing(true);
         const { next, newlyJoined } = await syncJoined(list);
         list = next;
-        if (newlyJoined) flash(`${newlyJoined} contact${newlyJoined === 1 ? '' : 's'} joined since last check 🎉`);
+        if (newlyJoined) flash(`${newlyJoined} contact${newlyJoined === 1 ? '' : 's'} updated since last check 🎉`);
       }
       setContacts(list);
     } catch (e) {
@@ -252,9 +271,10 @@ export default function PromotionView() {
 
   const stats = useMemo(() => {
     const total = contacts.length;
-    const invited = contacts.filter(c => c.status === 'invited' || c.status === 'joined' || c.status === 'declined').length;
+    const invited = contacts.filter(c => c.status !== 'new').length;
     const joined = contacts.filter(c => c.status === 'joined').length;
-    return { total, invited, joined, rate: invited ? Math.round((joined / invited) * 100) : 0 };
+    const web = contacts.filter(c => c.status === 'web').length;
+    return { total, invited, joined, web, rate: invited ? Math.round((joined / invited) * 100) : 0 };
   }, [contacts]);
 
   const visible = useMemo(() => {
@@ -301,7 +321,7 @@ export default function PromotionView() {
           <div className="promo-kpis">
             <div className="kpi-card"><div className="kpi-header"><span className="kpi-label">Contacts</span><span className="kpi-icon-wrapper"><IconUsers width={16} height={16} /></span></div><div className="kpi-value">{stats.total}</div></div>
             <div className="kpi-card"><div className="kpi-header"><span className="kpi-label">Invited</span><span className="kpi-icon-wrapper"><IconSend width={16} height={16} /></span></div><div className="kpi-value">{stats.invited}</div></div>
-            <div className="kpi-card"><div className="kpi-header"><span className="kpi-label">Joined</span><span className="kpi-icon-wrapper"><IconCheck width={16} height={16} /></span></div><div className="kpi-value">{stats.joined}</div><div className="kpi-sub text-muted">{stats.rate}% of invited</div></div>
+            <div className="kpi-card"><div className="kpi-header"><span className="kpi-label">Installed app</span><span className="kpi-icon-wrapper"><IconCheck width={16} height={16} /></span></div><div className="kpi-value">{stats.joined}</div><div className="kpi-sub text-muted">{stats.rate}% of invited{stats.web ? ` · ${stats.web} using website` : ''}</div></div>
           </div>
 
           <section className="promo-card">
@@ -363,7 +383,7 @@ export default function PromotionView() {
                 </button>
               </div>
             </div>
-            <p className="promo-hint">Each person gets a personal link. When they install from it and sign in, they move to <strong>Joined</strong> automatically (app 1.0.14 and later, or the website). You can also change the status yourself.</p>
+            <p className="promo-hint">Each person gets a personal link. Android phones go to Google Play; iPhones and computers open the website (there is no iPhone app). Once they sign in, the status changes on its own: <strong>Installed app</strong> for Android (app 1.0.14 or later) or <strong>Using website</strong>. People who already had an account are marked. You can also change the status yourself.</p>
 
             {visible.length === 0 ? (
               <div className="promo-empty">{contacts.length ? 'Nobody matches this filter.' : 'Add your first contact above.'}</div>
@@ -376,7 +396,8 @@ export default function PromotionView() {
                       <div className="promo-person-meta">
                         <span>+{c.phone}</span>
                         {c.invitesSent > 0 && <span>Sent {c.invitesSent}× · last {fmtDate(c.lastInvitedAt)}</span>}
-                        {c.status === 'joined' && c.joinedAt && <span>Joined {fmtDate(c.joinedAt)}{c.joinedPlatform ? ` · ${c.joinedPlatform}` : ''}{c.statusSource === 'auto' ? ' · detected' : ''}</span>}
+                        {(c.status === 'joined' || c.status === 'web') && c.joinedAt && <span>{c.status === 'joined' ? 'Installed' : 'Opened website'} {fmtDate(c.joinedAt)}{c.joinedPlatform ? ` · ${c.joinedPlatform}` : ''}{c.statusSource === 'auto' ? ' · detected' : ''}</span>}
+                        {c.existingUser && <span className="promo-existing">Already had an account</span>}
                         {c.note && <span>{c.note}</span>}
                       </div>
                     </div>

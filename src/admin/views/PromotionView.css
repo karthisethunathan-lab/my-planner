@@ -65,3 +65,5 @@
   .promo-link-row { grid-template-columns: 1fr 1fr; }
   .promo-link-row strong { grid-column: 1 / -1; }
 }
+.promo-status.is-web { color: #1d4ed8; background: rgba(59,130,246,.1); border-color: rgba(59,130,246,.35); }
+.promo-existing { color: #b45309; font-weight: 600; }

@@ -42,7 +42,13 @@ export async function initializeUserTelemetry(user) {
     }
 
     const userRef = doc(db, 'users', user.uid);
-    const userDocSnap = await getDoc(userRef);
+    // On a brand-new sign-up this runs as soon as Firebase signs the user in, which can be before
+    // the sign-up screen has written the profile. Wait for it (up to ~12s) instead of skipping.
+    let userDocSnap = await getDoc(userRef);
+    for (let i = 0; i < 8 && !userDocSnap.exists(); i++) {
+      await new Promise(r => setTimeout(r, 1500));
+      userDocSnap = await getDoc(userRef);
+    }
 
     const updatePayload = {
       lastActive: new Date().toISOString(),

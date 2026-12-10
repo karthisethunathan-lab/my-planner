@@ -35,6 +35,8 @@ export async function getReferral() {
       const { referrer } = await InstallReferrer.getReferrer();
       if (referrer) {
         const p = parseReferrerString(referrer);
+        // Play fills in "(not set)" when the link had no campaign
+        Object.keys(p).forEach(k => { if (p[k] === '(not set)') p[k] = ''; });
         const code = String(p.utm_content || p.ref || '').toUpperCase();
         info = {
           code: INVITE_CODE_RE.test(code) ? code : null,
