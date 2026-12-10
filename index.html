@@ -11,8 +11,7 @@
   <meta name="theme-color" content="#207585" />
 
   <title>Monthly Planner – Free Habit Tracker &amp; Monthly Habit Planner App</title>
-  <!-- Invite links: /i/CODE (or ?ref=CODE). Android phones go straight to Google Play with the code
-       in the install referrer; everyone else opens the web app with the code remembered. -->
+  <!-- Invite codes from ?ref=CODE (and /i/CODE in dev) are remembered for the next sign-in. -->
   <script>
     (function () {
       try {
@@ -22,12 +21,7 @@
         var src = q.get('utm_source') || (m ? 'whatsapp' : '');
         if (!code && !src) return;
         localStorage.setItem('mp_invite', JSON.stringify({ code: code || null, source: src || 'invite_link', medium: q.get('utm_medium') || 'invite', campaign: q.get('utm_campaign') || (m ? 'friends_family' : null), at: new Date().toISOString() }));
-        var isApp = location.hostname === 'localhost' && /Android/i.test(navigator.userAgent) && !location.port;
-        if (m && /Android/i.test(navigator.userAgent) && !isApp) {
-          var ref = 'utm_source=' + encodeURIComponent(src || 'whatsapp') + '&utm_medium=invite&utm_campaign=friends_family&utm_content=' + code;
-          location.replace('https://play.google.com/store/apps/details?id=com.fireapps.monthlyplanner&referrer=' + encodeURIComponent(ref));
-          return;
-        }
+        // On the live site /i/CODE is served public/invite.html (Play button on Android); this only runs in dev
         if (m) history.replaceState(null, '', '/');
       } catch (e) { /* never block the page */ }
     })();

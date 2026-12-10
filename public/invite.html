@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<!-- Invite links /i/CODE are served this page (firebase.json rewrite).
+     Android: a tap on the Play button opens the Play Store app with the invite code in the install
+     referrer, which the app reads after install. A real tap matters: Chrome does not reliably hand
+     an automatic redirect to the Play Store app, and then the code is lost.
+     Other devices (iPhone, computers): remember the code and open the web app. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>You're invited – Monthly Planner</title>
+  <meta property="og:title" content="Monthly Planner – habit tracker">
+  <meta property="og:description" content="Track your habits on a simple monthly grid. Free on Android and the web.">
+  <meta property="og:image" content="https://monthlyplanner.fireapps.in/logo.png">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <meta name="theme-color" content="#207585">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 24px;
+      background: #f1f5f9; color: #334155; font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .card { width: 100%; max-width: 380px; background: #fff; border-radius: 24px; padding: 32px 24px; text-align: center; box-shadow: 0 16px 40px -18px rgba(15,23,42,.35); }
+    .logo { width: 88px; height: 88px; border-radius: 22px; box-shadow: 0 10px 26px rgba(32,117,133,.2); }
+    h1 { margin: 18px 0 6px; font-size: 24px; color: #0f172a; letter-spacing: -.3px; }
+    p { margin: 0 0 22px; font-size: 15px; line-height: 1.55; }
+    ul { list-style: none; padding: 0; margin: 0 0 24px; text-align: left; display: grid; gap: 8px; font-size: 14.5px; }
+    li::before { content: "✓"; color: #207585; font-weight: 800; margin-right: 8px; }
+    .play { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; padding: 14px 18px; border-radius: 14px;
+      background: #0f172a; color: #fff; text-decoration: none; font-size: 16px; font-weight: 700; }
+    .play svg { width: 22px; height: 22px; }
+    .web { display: inline-block; margin-top: 16px; font-size: 13.5px; color: #207585; }
+    .hidden { display: none; }
+  </style>
+  <script>
+    (function () {
+      var m = location.pathname.match(/^\/i\/([A-Za-z0-9]{4,12})\/?$/);
+      var code = m ? m[1].toUpperCase() : '';
+      var q = new URLSearchParams(location.search);
+      var src = q.get('utm_source') || 'whatsapp';
+      try {
+        if (code) localStorage.setItem('mp_invite', JSON.stringify({ code: code, source: src, medium: 'invite', campaign: 'friends_family', at: new Date().toISOString() }));
+      } catch (e) { /* storage blocked */ }
+      if (!/Android/i.test(navigator.userAgent)) { location.replace('/'); return; }
+      var ref = 'utm_source=' + encodeURIComponent(src) + '&utm_medium=invite&utm_campaign=friends_family' + (code ? '&utm_content=' + code : '');
+      window.__PLAY_URL = 'https://play.google.com/store/apps/details?id=com.fireapps.monthlyplanner&referrer=' + encodeURIComponent(ref);
+    })();
+  </script>
+</head>
+<body>
+  <main class="card" id="card">
+    <img class="logo" src="/logo.png" alt="" width="88" height="88">
+    <h1>You're invited to Monthly Planner</h1>
+    <p>A simple habit tracker: see your whole month on one grid and keep your streaks going.</p>
+    <ul>
+      <li>Track daily, weekly or monthly habits</li>
+      <li>Streaks, levels and badges</li>
+      <li>Free, with sync between phone and web</li>
+    </ul>
+    <a class="play" id="play" href="https://play.google.com/store/apps/details?id=com.fireapps.monthlyplanner">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#34A853" d="M3.6 1.8 13.4 12 3.6 22.2a1.6 1.6 0 0 1-.6-1.3V3.1c0-.5.2-1 .6-1.3z"/><path fill="#FBBC04" d="m16.8 8.6-3.4 3.4 3.4 3.4 3.8-2.2c1.1-.6 1.1-1.8 0-2.4z"/><path fill="#4285F4" d="M3.6 1.8c.4-.3 1-.3 1.6 0l11.6 6.8-3.4 3.4z"/><path fill="#EA4335" d="M3.6 22.2 13.4 12l3.4 3.4-11.6 6.8c-.6.3-1.2.3-1.6 0z"/></svg>
+      Get it on Google Play
+    </a>
+    <a class="web" href="/">Or use it in your browser</a>
+  </main>
+  <script>
+    if (window.__PLAY_URL) document.getElementById('play').href = window.__PLAY_URL;
+  </script>
+</body>
+</html>

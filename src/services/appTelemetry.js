@@ -60,13 +60,20 @@ export async function initializeUserTelemetry(user) {
     if (userDocSnap.exists()) {
       const data = userDocSnap.data();
 
-      // Record once where this user came from (invite code, campaign or organic Play install)
-      if (!data.referral) {
-        try {
-          const r = await getReferral();
-          if (r && (r.code || r.source)) updatePayload.referral = r;
-        } catch { /* never block sign-in on this */ }
-      }
+      // Where this install came from (invite code, campaign or organic Play install).
+      // An invite code always wins: an existing user who reinstalls from a friend's invite link
+      // replaces an earlier record that had no code. The first record is kept as firstReferral.
+      try {
+        const r = await getReferral();
+        const old = data.referral || null;
+        const hasNewCode = !!r?.code && r.code !== old?.code;
+        if (r && (hasNewCode || (!old && (r.code || r.source)))) {
+          updatePayload.referral = r;
+          if (old && !data.firstReferral) updatePayload.firstReferral = old;
+        }
+        // Raw install referrer of this install, kept for troubleshooting invite tracking
+        if (r?.raw && r.raw !== data.lastInstallReferrer) updatePayload.lastInstallReferrer = r.raw;
+      } catch { /* never block sign-in on this */ }
 
       // Ensure firstSignUpDate exists
       if (!data.firstSignUpDate) {
