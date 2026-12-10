@@ -119,5 +119,15 @@
     "playTrack": "internal, production",
     "status": "built",
     "timestamp": "2026-12-10T13:23:33.664Z"
+  },
+  {
+    "versionName": "1.0.16",
+    "versionCode": 17,
+    "notes": "Invite code replaces an earlier no-code referral; raw install referrer saved for troubleshooting.",
+    "fileName": "app-release.aab",
+    "fileSize": "6.54 MB",
+    "playTrack": "internal",
+    "status": "built",
+    "timestamp": "2026-12-10T13:49:49.973Z"
   }
 ]
