@@ -129,5 +129,15 @@
     "playTrack": "internal",
     "status": "built",
     "timestamp": "2026-12-10T13:49:49.973Z"
+  },
+  {
+    "versionName": "1.0.17",
+    "versionCode": 18,
+    "notes": "Daily activity tracking for admin growth stats; admin menu opens the website dashboard.",
+    "fileName": "app-release.aab",
+    "fileSize": "6.55 MB",
+    "playTrack": "internal",
+    "status": "built",
+    "timestamp": "2026-12-11T08:37:59.645Z"
   }
 ]
