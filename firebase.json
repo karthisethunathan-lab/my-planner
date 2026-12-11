@@ -5,7 +5,16 @@
   "functions": [
     {
       "codebase": "default",
-      "source": "functions"
+      "source": "functions",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log",
+        "*.local",
+        "service-account*.json",
+        ".env.example"
+      ]
     }
   ],
   "hosting": {

@@ -4,6 +4,13 @@ const { initializeApp } = require("firebase-admin/app");
 const admin = require("firebase-admin");
 const crypto = require("crypto");
 const Razorpay = require("razorpay");
+const { defineSecret } = require("firebase-functions/params");
+
+// Secrets live in Google Secret Manager. A function only receives the ones it lists in `secrets`,
+// and they reach the code as process.env values of the same name.
+const RAZORPAY_KEY_SECRET = defineSecret("RAZORPAY_KEY_SECRET");
+const RAZORPAY_WEBHOOK_SECRET = defineSecret("RAZORPAY_WEBHOOK_SECRET");
+const PLAY_SERVICE_ACCOUNT_JSON = defineSecret("PLAY_SERVICE_ACCOUNT_JSON");
 
 // Initialize Firebase Admin globally to satisfy system initialization container checks
 initializeApp();
@@ -58,6 +65,7 @@ async function verifyCallerToken(req) {
 
 exports.createSubscription = onRequest({
     cors: ALLOWED_ORIGINS,
+    secrets: [RAZORPAY_KEY_SECRET],
     minInstances: 0,
     maxInstances: 10,
     concurrency: 80,
@@ -106,7 +114,7 @@ exports.createSubscription = onRequest({
     }
 });
 
-exports.razorpayWebhook = onRequest({ cors: false }, async (req, res) => {
+exports.razorpayWebhook = onRequest({ cors: false, secrets: [RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET] }, async (req, res) => {
     if (req.method !== "POST") {
         return res.status(405).send("Method Not Allowed");
     }
@@ -282,6 +290,7 @@ exports.razorpayWebhook = onRequest({ cors: false }, async (req, res) => {
 
 exports.verifyPlaySubscription = onRequest({
     cors: ALLOWED_ORIGINS,
+    secrets: [PLAY_SERVICE_ACCOUNT_JSON],
     minInstances: 0,
     maxInstances: 10,
     memory: "512MiB",
@@ -394,7 +403,7 @@ exports.verifyPlaySubscription = onRequest({
     }
 });
 
-exports.cancelSubscription = onRequest({ cors: ALLOWED_ORIGINS }, async (req, res) => {
+exports.cancelSubscription = onRequest({ cors: ALLOWED_ORIGINS, secrets: [RAZORPAY_KEY_SECRET] }, async (req, res) => {
     if (req.method !== "POST") {
         return res.status(405).json({ error: "Method Not Allowed" });
     }
@@ -481,6 +490,7 @@ const { onDocumentCreated, onDocumentUpdated } = require("firebase-functions/v2/
  */
 exports.syncPlayScheduled = onSchedule({
     schedule: "0 2 * * *",
+    secrets: [PLAY_SERVICE_ACCOUNT_JSON],
     timeZone: "UTC",
     memory: "512MiB"
 }, async () => {
@@ -497,7 +507,7 @@ exports.syncPlayScheduled = onSchedule({
 /**
  * Play reviews more often than the daily sync, so 1–2★ review alerts arrive the same day.
  */
-exports.syncPlayReviewsFrequent = onSchedule({ schedule: "0 */3 * * *", timeZone: "UTC", memory: "256MiB" }, async () => {
+exports.syncPlayReviewsFrequent = onSchedule({ schedule: "0 */3 * * *", timeZone: "UTC", memory: "256MiB", secrets: [PLAY_SERVICE_ACCOUNT_JSON] }, async () => {
     try { await syncPlayReviews(); } catch (err) { console.error("Review sync error:", err.message); }
 });
 
@@ -546,6 +556,7 @@ exports.sendScheduledNotifications = onSchedule({
  */
 exports.adminApi = onRequest({
     cors: ALLOWED_ORIGINS,
+    secrets: [PLAY_SERVICE_ACCOUNT_JSON],
     memory: "512MiB",
     timeoutSeconds: 60
 }, async (req, res) => {
