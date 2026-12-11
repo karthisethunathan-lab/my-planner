@@ -165,14 +165,17 @@ function UserPanel({ user, onClose, onChanged, onNotify }) {
   );
 }
 
-export default function UsersPage({ onOpen }) {
+export default function UsersPage({ onOpen, openUser, onOpenedUser }) {
   const [users, setUsers] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
   const [sort, setSort] = useState('new');
-  const [open, setOpen] = useState(null);
+  const [open, setOpen] = useState(openUser || null);
+  // A person picked in Ctrl+K search while this page is already showing
+  const [lastAsked, setLastAsked] = useState(openUser);
+  if (openUser && openUser !== lastAsked) { setLastAsked(openUser); setOpen(openUser); }
   const [limit, setLimit] = useState(50);
 
   const fetchUsers = useCallback(() => adminApi.getAllUsers()
@@ -257,7 +260,7 @@ export default function UsersPage({ onOpen }) {
       </section>
       <p className="ad-footnote">{visible.length} of {users.length} users. Paid subscriptions are managed in Google Play or Razorpay; only complimentary Premium can be changed here.</p>
 
-      {open && <UserPanel user={open} onClose={() => setOpen(null)} onChanged={fetchUsers} onNotify={notify} />}
+      {open && <UserPanel user={open} onClose={() => { setOpen(null); onOpenedUser?.(); }} onChanged={fetchUsers} onNotify={notify} />}
     </div>
   );
 }

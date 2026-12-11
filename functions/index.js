@@ -473,6 +473,8 @@ const { computeSummary, getSummary } = require("./admin/summaryService");
 const { syncPlayConsoleStats, syncPlayReviews, replyToPlayReview } = require("./admin/playService");
 const { estimateNotificationRecipients, sendAdminNotification, processScheduledNotifications } = require("./admin/notificationsService");
 const ops = require("./admin/opsService");
+const alerts = require("./admin/alertService");
+const { onDocumentCreated, onDocumentUpdated } = require("firebase-functions/v2/firestore");
 
 /**
  * Scheduled function running daily at 02:00 UTC to sync Google Play Console data
@@ -490,6 +492,26 @@ exports.syncPlayScheduled = onSchedule({
     } catch (err) {
         console.error("Scheduled sync error:", err);
     }
+});
+
+/**
+ * Play reviews more often than the daily sync, so 1–2★ review alerts arrive the same day.
+ */
+exports.syncPlayReviewsFrequent = onSchedule({ schedule: "0 */3 * * *", timeZone: "UTC", memory: "256MiB" }, async () => {
+    try { await syncPlayReviews(); } catch (err) { console.error("Review sync error:", err.message); }
+});
+
+/**
+ * Admin phone alerts (Firestore triggers). Failures are logged and never affect the write.
+ */
+exports.alertOnCrash = onDocumentCreated({ document: "app_crashes/{id}", region: "us-central1" }, async (event) => {
+    try { await alerts.onCrashCreated(event.data?.data()); } catch (err) { console.error("alertOnCrash:", err.message); }
+});
+exports.alertOnReview = onDocumentCreated({ document: "reviews/{id}", region: "us-central1" }, async (event) => {
+    try { await alerts.onReviewCreated(event.data?.data()); } catch (err) { console.error("alertOnReview:", err.message); }
+});
+exports.alertOnSubscriber = onDocumentUpdated({ document: "users/{uid}", region: "us-central1" }, async (event) => {
+    try { await alerts.onUserUpdated(event.data?.before?.data(), event.data?.after?.data()); } catch (err) { console.error("alertOnSubscriber:", err.message); }
 });
 
 /**
@@ -608,6 +630,20 @@ exports.adminApi = onRequest({
             const config = await ops.savePromoConfig(body);
             await auditLog(adminUser, "promo.message", { length: config.inviteTemplate.length });
             return res.status(200).json({ config });
+        }
+        if (path.endsWith("/alerts/settings")) {
+            needPost();
+            const settings = await alerts.saveMySettings(adminUser.uid, body.kinds || {});
+            await auditLog(adminUser, "alerts.settings", { on: settings.kinds.filter(k => k.on).map(k => k.id) });
+            return res.status(200).json(settings);
+        }
+        if (path.endsWith("/alerts/test")) {
+            needPost();
+            const sent = await alerts.sendAlert("test", { title: "Test alert ✅", body: "Phone alerts from the admin dashboard are working.", onlyUid: adminUser.uid });
+            return res.status(200).json({ sent });
+        }
+        if (path.endsWith("/alerts")) {
+            return res.status(200).json(await alerts.getMySettings(adminUser.uid));
         }
         if (path.endsWith("/promo")) {
             return res.status(200).json(await ops.listPromo({ sync: req.query.sync !== "0" }));

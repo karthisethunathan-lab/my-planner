@@ -6,6 +6,9 @@ import TodayView from './views/TodayView';
 import RevenueView from './views/RevenueView';
 import GrowthView from './views/GrowthView';
 import AuditView from './views/AuditView';
+import AlertsView from './views/AlertsView';
+import CommandPalette from './CommandPalette';
+import { applyAdminManifest } from './installApp';
 import UsersPage from './views/UsersPage';
 import ErrorsPage from './views/ErrorsPage';
 import ReviewsPage from './views/ReviewsPage';
@@ -14,7 +17,7 @@ import NotificationsPage from './views/NotificationsPage';
 import PromotionPage from './views/PromotionPage';
 import {
   IconDashboard, IconTraffic, IconUsers, IconCrown, IconShield, IconSend,
-  IconRefresh, IconSun, IconMoon, IconCalendar, IconActivity,
+  IconRefresh, IconSun, IconMoon, IconCalendar, IconActivity, IconBell, IconSearch,
 } from './icons';
 import './AdminBase.css';
 import './AdminShell.css';
@@ -29,7 +32,8 @@ const SECTIONS = [
   { id: 'engage', label: 'Engage', icon: IconSend, tabs: [{ id: 'notifications', label: 'Notifications' }, { id: 'promotion', label: 'Promotion' }] },
 ];
 const LOG = { id: 'log', label: 'Admin log', icon: IconActivity };
-const ALL = [...SECTIONS, LOG];
+const ALERTS = { id: 'alerts', label: 'Alerts & app', icon: IconBell };
+const ALL = [...SECTIONS, LOG, ALERTS];
 
 /** Sections that read the nightly growth & revenue summary */
 const NEEDS_SUMMARY = new Set(['growth', 'revenue']);
@@ -55,6 +59,20 @@ export default function AdminDashboard({ user, isDarkMode, toggleTheme, onExitTo
   const [reauthBusy, setReauthBusy] = useState(false);
   const [reauthError, setReauthError] = useState('');
   const mainRef = useRef(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [openUser, setOpenUser] = useState(null);
+
+  // Installable as its own app while the dashboard is open
+  useEffect(() => applyAdminManifest(), []);
+
+  // Ctrl/⌘+K opens search
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPaletteOpen((o) => !o); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   // ── Routing (hash, so the browser back button works between sections) ──
   useEffect(() => {
@@ -137,7 +155,7 @@ export default function AdminDashboard({ user, isDarkMode, toggleTheme, onExitTo
       body = <GrowthView summary={summary} loading={summaryLoading} error={summaryError} onRecalculate={recalcSummary} isDarkMode={isDarkMode} />;
       break;
     case 'users':
-      body = <UsersPage key={refreshKey} onOpen={go} />;
+      body = <UsersPage key={refreshKey} onOpen={go} openUser={openUser} onOpenedUser={() => setOpenUser(null)} />;
       break;
     case 'revenue':
       body = <RevenueView summary={summary} error={summaryError} onRetry={recalcSummary} isDarkMode={isDarkMode} />;
@@ -149,6 +167,9 @@ export default function AdminDashboard({ user, isDarkMode, toggleTheme, onExitTo
       break;
     case 'engage':
       body = route.tab === 'promotion' ? <PromotionPage key={refreshKey} /> : <NotificationsPage key={refreshKey} />;
+      break;
+    case 'alerts':
+      body = <AlertsView key={refreshKey} />;
       break;
     case 'log':
       body = <AuditView key={refreshKey} currentUid={user?.uid} />;
@@ -174,6 +195,12 @@ export default function AdminDashboard({ user, isDarkMode, toggleTheme, onExitTo
           ))}
         </nav>
         <div className="ad-side-foot">
+          <button className="ad-nav-item" onClick={() => setPaletteOpen(true)}>
+            <IconSearch width={18} height={18} /><span>Search</span><kbd className="ad-kbd">Ctrl K</kbd>
+          </button>
+          <button className={`ad-nav-item ${route.section === 'alerts' ? 'is-active' : ''}`} onClick={() => go('alerts')}>
+            <IconBell width={18} height={18} /><span>Alerts &amp; app</span>
+          </button>
           <button className={`ad-nav-item ${route.section === 'log' ? 'is-active' : ''}`} onClick={() => go('log')}>
             <IconActivity width={18} height={18} /><span>Admin log</span>
           </button>
@@ -197,6 +224,8 @@ export default function AdminDashboard({ user, isDarkMode, toggleTheme, onExitTo
             <h1>{current.label}</h1>
           </div>
           <div className="ad-top-actions">
+            <button className="ad-icon-btn ad-only-mobile" onClick={() => setPaletteOpen(true)} aria-label="Search"><IconSearch width={18} height={18} /></button>
+            <button className="ad-icon-btn ad-only-mobile" onClick={() => go('alerts')} aria-label="Alerts and app"><IconBell width={18} height={18} /></button>
             <button className="ad-icon-btn ad-only-mobile" onClick={() => go('log')} aria-label="Admin log"><IconActivity width={18} height={18} /></button>
             <button className="ad-icon-btn ad-only-mobile" onClick={toggleTheme} aria-label={isDarkMode ? 'Light mode' : 'Dark mode'}>
               {isDarkMode ? <IconSun width={18} height={18} /> : <IconMoon width={18} height={18} />}
@@ -227,6 +256,10 @@ export default function AdminDashboard({ user, isDarkMode, toggleTheme, onExitTo
           </button>
         ))}
       </nav>
+
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)}
+        onGo={(sec, tab) => { go(sec, tab); setRefreshKey((k) => k + 1); }}
+        onOpenUser={(u) => { setOpenUser(u); go('users'); }} />
 
       {reauth && (
         <div className="ad-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ad-reauth-title">

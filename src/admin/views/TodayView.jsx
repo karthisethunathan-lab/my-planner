@@ -51,7 +51,7 @@ export default function TodayView({ data, loading, error, onRetry, onOpen, onSyn
   }
   if (!data) return <div className="ad-today"><div className="ad-skel ad-skel-hero" /><div className="ad-kpis">{[0, 1, 2, 3].map(i => <div key={i} className="ad-skel ad-skel-kpi" />)}</div><div className="ad-skel ad-skel-list" /></div>;
 
-  const attention = data.attention || [];
+  const attention = Array.isArray(data.attention) ? data.attention : [];
   const urgent = attention.filter(a => a.severity !== 'info').length;
 
   return (
@@ -92,7 +92,7 @@ export default function TodayView({ data, loading, error, onRetry, onOpen, onSyn
       </section>
 
       <section className="ad-kpis" aria-label="Key numbers">
-        {(data.kpis || []).map(k => (
+        {(Array.isArray(data.kpis) ? data.kpis : []).map(k => (
           <div key={k.id} className="ad-kpi">
             <span className="ad-kpi-label">{k.label}</span>
             <span className="ad-kpi-value">{k.value.toLocaleString()}</span>
@@ -105,7 +105,7 @@ export default function TodayView({ data, loading, error, onRetry, onOpen, onSyn
       <div className="ad-today-grid">
         <section className="ad-card" aria-labelledby="ad-feed-title">
           <div className="ad-card-head"><h3 id="ad-feed-title">Recent activity</h3><span className="ad-muted">Last 14 days</span></div>
-          {(data.feed || []).length === 0 ? <p className="ad-empty">No activity in the last 14 days.</p> : (
+          {!Array.isArray(data.feed) || data.feed.length === 0 ? <p className="ad-empty">No activity in the last 14 days.</p> : (
             <ul className="ad-feed">
               {data.feed.map((f, i) => (
                 <li key={i} className={`ad-feed-item t-${f.type}`}>

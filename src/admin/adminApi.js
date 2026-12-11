@@ -151,6 +151,20 @@ export const adminApi = {
     return res.config;
   },
 
+  /** Phone alert settings for the signed-in admin */
+  getAlertSettings() {
+    return callAdminEndpoint('/alerts');
+  },
+
+  /** kinds: { errors, reviews, subscribers } booleans */
+  saveAlertSettings(kinds) {
+    return post('/alerts/settings', { kinds });
+  },
+
+  sendTestAlert() {
+    return post('/alerts/test');
+  },
+
   estimateNotificationRecipients(filter) {
     return post('/notifications/estimate', filter);
   },

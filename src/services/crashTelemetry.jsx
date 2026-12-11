@@ -101,6 +101,11 @@ export async function reportCrash({ message, stack, source, lineno, colno, type 
       timestamp: new Date().toISOString()
     };
 
+    // The local dev server (npm run dev) only logs: test errors never reach the real error list.
+    if (import.meta.env.DEV) {
+      console.warn('[CrashTelemetry] Not sent from the dev server:', crashData.message);
+      return;
+    }
     await addDoc(collection(db, 'app_crashes'), crashData);
     console.warn('[CrashTelemetry] App error logged to Firestore:', crashData.message);
   } catch (err) {

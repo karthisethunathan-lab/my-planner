@@ -1,0 +1,16 @@
+{
+  "id": "/admin",
+  "name": "Monthly Planner Admin",
+  "short_name": "MP Admin",
+  "description": "Admin dashboard for Monthly Planner",
+  "start_url": "/admin",
+  "scope": "/admin",
+  "display": "standalone",
+  "background_color": "#080b11",
+  "theme_color": "#207585",
+  "icons": [
+    { "src": "/admin-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/logo.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/favicon.png", "sizes": "192x192", "type": "image/png" }
+  ]
+}
