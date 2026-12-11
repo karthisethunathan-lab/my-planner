@@ -247,3 +247,42 @@
 .ad-modal p { margin: 0 0 16px; color: var(--admin-text-secondary); font-size: 14px; line-height: 1.5; }
 .ad-modal-error { color: var(--ad-critical) !important; }
 .ad-modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ── Phase 2: Growth & Revenue ── */
+.ad-stack.is-refreshing { opacity: 0.7; transition: opacity 0.2s; }
+.ad-row-between { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.ad-m0 { margin: 0; }
+.ad-tabs-inline { padding: 0; }
+.ad-chart { width: 100%; min-width: 0; }
+.ad-chart .recharts-cartesian-axis-tick text { font-variant-numeric: tabular-nums; }
+
+.ad-tip { min-width: 150px; padding: 9px 11px; border-radius: 10px; background: var(--admin-card-bg); border: 1px solid var(--admin-border); box-shadow: var(--admin-shadow-md); font-size: 12.5px; color: var(--admin-text-main); }
+.ad-tip-title { font-weight: 700; margin-bottom: 5px; }
+.ad-tip-row { display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 7px; color: var(--admin-text-secondary); }
+.ad-tip-row strong { color: var(--admin-text-main); font-variant-numeric: tabular-nums; }
+.ad-tip-swatch { width: 10px; height: 10px; border-radius: 3px; }
+
+.ad-legend { list-style: none; display: flex; gap: 16px; margin: -4px 0 8px; padding: 0; font-size: 12.5px; color: var(--admin-text-secondary); }
+.ad-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.ad-legend span { width: 10px; height: 10px; border-radius: 3px; }
+
+.ad-funnel { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.ad-funnel-top { display: flex; justify-content: space-between; font-size: 13.5px; margin-bottom: 5px; }
+.ad-funnel-top strong { font-variant-numeric: tabular-nums; }
+.ad-funnel-bar { height: 10px; border-radius: 5px; background: var(--admin-surface-hover); overflow: hidden; }
+.ad-funnel-bar span { display: block; height: 100%; min-width: 2px; border-radius: 5px; }
+.ad-funnel-rate { display: block; margin-top: 3px; font-size: 12px; color: var(--admin-text-muted); }
+
+.ad-table-wrap { width: 100%; overflow-x: auto; }
+.ad-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.ad-table th, .ad-table td { padding: 8px 10px; text-align: right; border-top: 1px solid var(--admin-border-subtle); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ad-table thead th { border-top: 0; font-size: 12px; font-weight: 650; color: var(--admin-text-muted); }
+.ad-table th:first-child, .ad-table td:first-child { text-align: left; }
+.ad-table tbody th { font-weight: 550; white-space: normal; }
+.ad-table-compact { margin-top: 10px; }
+
+.ad-ret td { position: relative; text-align: center; font-weight: 650; background: color-mix(in srgb, #00809a calc(var(--ret, 0) * 55%), transparent); }
+.ad-app.dark-theme .ad-ret td { background: color-mix(in srgb, #20a0b5 calc(var(--ret, 0) * 55%), transparent); }
+.ad-ret td:nth-child(2) { background: none; font-weight: 500; }
+.ad-ret td.ad-ret-na { background: none; color: var(--admin-text-faint); font-weight: 500; }
+.ad-ret td.is-partial { font-style: italic; }

@@ -5,6 +5,7 @@ import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { PLAY_STORE_URL } from '../appLinks';
 import { getReferral } from './referral';
+import { startActivityTracking } from './activity';
 
 // Opens the app's Google Play page (used by "update available" notifications)
 export function openPlayStoreListing() {
@@ -28,8 +29,8 @@ export async function initializeUserTelemetry(user) {
   try {
     const isNative = Capacitor.isNativePlatform();
     const platform = isNative ? Capacitor.getPlatform() : 'web';
-    let appVersion = '1.0.16';
-    let appBuildCode = 17;
+    let appVersion = '1.0.17';
+    let appBuildCode = 18;
 
     if (isNative) {
       try {
@@ -40,6 +41,9 @@ export async function initializeUserTelemetry(user) {
         console.warn('Could not read native App.getInfo():', err);
       }
     }
+
+    // One "active today" entry per day for the admin dashboard's active-user and retention numbers
+    startActivityTracking(user.uid, { platform, version: appVersion });
 
     const userRef = doc(db, 'users', user.uid);
     // On a brand-new sign-up this runs as soon as Firebase signs the user in, which can be before

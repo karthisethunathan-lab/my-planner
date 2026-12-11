@@ -469,6 +469,7 @@ exports.cancelSubscription = onRequest({ cors: ALLOWED_ORIGINS }, async (req, re
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { verifyAdmin, requireRecentLogin, auditLog } = require("./admin/authHelper");
 const { getTodayData } = require("./admin/todayService");
+const { computeSummary, getSummary } = require("./admin/summaryService");
 const { syncPlayConsoleStats, syncPlayReviews, replyToPlayReview, getPlayTracks } = require("./admin/playService");
 const { estimateNotificationRecipients, sendAdminNotification, processScheduledNotifications } = require("./admin/notificationsService");
 const { getDashboardAnalytics } = require("./admin/analyticsService");
@@ -494,6 +495,17 @@ exports.syncPlayScheduled = onSchedule({
 /**
  * Sends admin notifications that were scheduled for later, every 5 minutes.
  */
+// Nightly growth & revenue summary for the admin dashboard (India time, after midnight)
+exports.buildAdminSummary = onSchedule({
+    schedule: "30 0 * * *",
+    timeZone: "Asia/Kolkata",
+    memory: "512MiB",
+    timeoutSeconds: 300
+}, async () => {
+    const s = await computeSummary();
+    console.log("Admin summary built:", s.generatedAt, "users:", s.totalUsers);
+});
+
 exports.sendScheduledNotifications = onSchedule({
     schedule: "every 5 minutes",
     timeZone: "UTC",
@@ -540,6 +552,12 @@ exports.adminApi = onRequest({
         // 0. GET /api/admin/today  (home page: needs attention, key numbers, activity)
         if (path.endsWith("/today")) {
             return res.status(200).json(await getTodayData());
+        }
+
+        // 0a. GET /api/admin/summary  (Growth + Revenue; ?refresh=1 recalculates now)
+        if (path.endsWith("/summary")) {
+            const fresh = req.query.refresh === "1" || req.body?.refresh === true;
+            return res.status(200).json(fresh ? await computeSummary() : await getSummary());
         }
 
         // 0b. GET /api/admin/audit  (latest admin actions)

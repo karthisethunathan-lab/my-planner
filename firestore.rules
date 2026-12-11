@@ -50,13 +50,30 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
-    // Promotion: friends & family invite list (names, WhatsApp numbers). Admin only.
     // Admin action log: written only by the server (Admin SDK), never from a browser
     match /admin_audit/{entryId} {
       allow read: if isAdmin();
       allow write: if false;
     }
 
+    // Daily activity, one entry per user per day: {YYYY-MM-DD}_{uid}. A user writes only their
+    // own, with a fixed shape and a date within a day of now (local time zones differ).
+    // Nobody reads these from a browser; the server's nightly summary counts them.
+    match /activity/{entryId} {
+      allow create, update: if request.auth != null
+        && request.resource.data.keys().hasOnly(['uid', 'date', 'platform', 'version', 'at'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.date is string
+        && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && entryId == request.resource.data.date + '_' + request.auth.uid
+        && request.resource.data.platform in ['android', 'ios', 'web']
+        && request.resource.data.version is string && request.resource.data.version.size() <= 20
+        && request.resource.data.at == request.time
+        && timestamp.date(int(request.resource.data.date[0:4]), int(request.resource.data.date[5:7]), int(request.resource.data.date[8:10])) > request.time - duration.value(2, 'd')
+        && timestamp.date(int(request.resource.data.date[0:4]), int(request.resource.data.date[5:7]), int(request.resource.data.date[8:10])) < request.time + duration.value(2, 'd');
+    }
+
+    // Promotion: friends & family invite list (names, WhatsApp numbers). Admin only.
     match /promo_contacts/{contactId} {
       allow read, write: if isAdmin();
     }

@@ -71,6 +71,11 @@ export const adminApi = {
     return callAdminEndpoint('/today');
   },
 
+  /** Growth & revenue summary (nightly); refresh=true recalculates now */
+  getSummary(refresh = false) {
+    return callAdminEndpoint(`/summary${refresh ? "?refresh=1" : ""}`);
+  },
+
   /** Latest admin actions (server-written log) */
   async getAuditLog() {
     const res = await callAdminEndpoint('/audit');
