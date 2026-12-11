@@ -467,7 +467,8 @@ exports.cancelSubscription = onRequest({ cors: ALLOWED_ORIGINS }, async (req, re
 // ADMIN DASHBOARD BACKEND SERVICES & APIS
 // ==========================================
 const { onSchedule } = require("firebase-functions/v2/scheduler");
-const { verifyAdmin } = require("./admin/authHelper");
+const { verifyAdmin, requireRecentLogin, auditLog } = require("./admin/authHelper");
+const { getTodayData } = require("./admin/todayService");
 const { syncPlayConsoleStats, syncPlayReviews, replyToPlayReview, getPlayTracks } = require("./admin/playService");
 const { estimateNotificationRecipients, sendAdminNotification, processScheduledNotifications } = require("./admin/notificationsService");
 const { getDashboardAnalytics } = require("./admin/analyticsService");
@@ -529,13 +530,24 @@ exports.adminApi = onRequest({
     try {
         adminUser = await verifyAdmin(req);
     } catch (authErr) {
-        return res.status(authErr.statusCode || 401).json({ error: authErr.message });
+        return res.status(authErr.statusCode || 401).json({ error: authErr.message, code: authErr.code || "unauthenticated" });
     }
 
     const path = req.path || req.url || "";
     const db = require("firebase-admin").firestore();
 
     try {
+        // 0. GET /api/admin/today  (home page: needs attention, key numbers, activity)
+        if (path.endsWith("/today")) {
+            return res.status(200).json(await getTodayData());
+        }
+
+        // 0b. GET /api/admin/audit  (latest admin actions)
+        if (path.endsWith("/audit")) {
+            const snap = await db.collection("admin_audit").orderBy("at", "desc").limit(50).get();
+            return res.status(200).json({ entries: snap.docs.map(d => ({ id: d.id, ...d.data() })) });
+        }
+
         // 1. GET /api/admin/dashboard
         if (path.endsWith("/dashboard")) {
             const daysRange = parseInt(req.query.days || req.body.days || 30, 10);
@@ -589,6 +601,7 @@ exports.adminApi = onRequest({
                 return res.status(400).json({ error: "Missing reviewId or replyText" });
             }
             const result = await replyToPlayReview(reviewId, replyText);
+            await auditLog(adminUser, "review.reply", { reviewId, length: String(replyText).length });
             return res.status(200).json(result);
         }
 
@@ -690,6 +703,7 @@ exports.adminApi = onRequest({
             const { uid, action, planTier, reason } = req.body || {};
             if (!uid || typeof uid !== "string") return res.status(400).json({ error: "uid is required." });
             if (action !== "grant" && action !== "revoke") return res.status(400).json({ error: "action must be 'grant' or 'revoke'." });
+            requireRecentLogin(adminUser);
 
             const userRef = db.collection("users").doc(uid);
             const snap = await userRef.get();
@@ -725,14 +739,10 @@ exports.adminApi = onRequest({
                 };
             }
             await userRef.set(update, { merge: true });
-            await db.collection("admin_audit").add({
-                action: action === "grant" ? "grant_premium" : "revoke_premium",
-                targetUid: uid,
-                targetEmail: current.email || "",
+            await auditLog(adminUser, action === "grant" ? "premium.grant" : "premium.revoke", {
+                target: uid,
                 planTier: update.premiumPlanTier || null,
-                reason: typeof reason === "string" ? reason.slice(0, 300) : "",
-                by: adminUser.email || adminUser.uid,
-                at: nowIso
+                reason: typeof reason === "string" ? reason.slice(0, 300) : ""
             });
             return res.status(200).json({ success: true, user: { uid, ...update } });
         }
@@ -749,6 +759,7 @@ exports.adminApi = onRequest({
             if (!title || !body) {
                 return res.status(400).json({ error: "Notification title and body are required." });
             }
+            requireRecentLogin(adminUser);
             const record = await sendAdminNotification({
                 title,
                 body,
@@ -759,6 +770,10 @@ exports.adminApi = onRequest({
                 versionFilter,
                 scheduledFor,
                 adminUserEmail: adminUser.email
+            });
+            await auditLog(adminUser, scheduledFor ? "notification.schedule" : "notification.send", {
+                id: record?.id || null, audience: audience || "all", title: String(title).slice(0, 120),
+                delivered: record?.deliveredCount ?? null
             });
             return res.status(200).json({ success: true, notification: record });
         }
@@ -776,6 +791,7 @@ exports.adminApi = onRequest({
                 return { status: 200 };
             });
             if (result.status !== 200) return res.status(result.status).json({ error: result.error });
+            await auditLog(adminUser, "notification.cancel", { id });
             return res.status(200).json({ success: true });
         }
 
@@ -821,6 +837,7 @@ exports.adminApi = onRequest({
                     registeredBy: adminUser.email
                 };
                 const ref = await db.collection("builds").add(buildDoc);
+                await auditLog(adminUser, "build.register", { id: ref.id, versionName, versionCode: buildDoc.versionCode });
                 return res.status(200).json({ id: ref.id, ...buildDoc });
             }
 
@@ -835,7 +852,8 @@ exports.adminApi = onRequest({
         const status = err.statusCode || 500;
         return res.status(status).json({
             // Errors we raised on purpose (statusCode set) carry a safe, useful message.
-            error: err.statusCode ? err.message : "Internal server error."
+            error: err.statusCode ? err.message : "Internal server error.",
+            code: err.code && err.statusCode ? err.code : undefined
         });
     }
 });

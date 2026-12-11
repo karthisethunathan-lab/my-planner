@@ -1,41 +1,74 @@
-import { ADMIN_CONFIG } from './adminConfig';
+import { useEffect, useState } from 'react';
+import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+import { auth } from '../firebase';
+import './AdminGuard.css';
 
+/**
+ * Gate for /admin. Admin access comes only from the account's `admin` custom claim
+ * (userRole === 'admin', worked out in App.jsx). The server also insists on a Google
+ * sign-in, so an admin signed in with a password is asked to continue with Google.
+ * Kept small and free of dashboard imports: non-admins never download the dashboard.
+ */
 export default function AdminGuard({ user, userRole, children, onExitToPlanner }) {
-  if (!user) {
+  const [provider, setProvider] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (userRole !== 'admin') return;
+    let alive = true;
+    user.getIdTokenResult()
+      .then(r => { if (alive) setProvider(r.signInProvider || 'unknown'); })
+      .catch(() => { if (alive) setProvider('unknown'); });
+    return () => { alive = false; };
+  }, [user, userRole]);
+
+  const continueWithGoogle = async () => {
+    setBusy(true); setError('');
+    try {
+      const gp = new GoogleAuthProvider();
+      gp.setCustomParameters({ login_hint: user.email || '', prompt: 'select_account' });
+      const result = await signInWithPopup(auth, gp);
+      if (result.user.uid !== user.uid) {
+        setError('That Google account is not the admin account.');
+        return;
+      }
+      const r = await result.user.getIdTokenResult(true);
+      setProvider(r.signInProvider || 'unknown');
+    } catch (err) {
+      if (err?.code !== 'auth/popup-closed-by-user') setError('Google sign-in did not finish. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (userRole !== 'admin') {
     return (
-      <div className="admin-access-denied">
-        <div className="denied-card">
-          <div className="denied-icon">🔒</div>
-          <h2>Admin Authentication Required</h2>
-          <p>Please sign in to access the owner administration dashboard.</p>
-          <button className="admin-btn admin-btn-primary" onClick={onExitToPlanner}>
-            Return to Login
-          </button>
+      <div className="ad-gate">
+        <div className="ad-gate-card">
+          <h1>No admin access</h1>
+          <p>This account can't open the admin dashboard.</p>
+          <button className="ad-gate-btn" onClick={onExitToPlanner}>Back to Monthly Planner</button>
         </div>
       </div>
     );
   }
 
-  const userEmail = (user.email || '').toLowerCase();
-  // Matches the server: an allowlisted email only counts once it is verified.
-  const isAllowlisted = user.emailVerified === true && ADMIN_CONFIG.adminEmails.map(e => e.toLowerCase()).includes(userEmail);
-  const isAdminRole = userRole === 'admin';
+  if (provider === null) {
+    return <div className="ad-gate"><div className="ad-gate-card"><p>Checking access…</p></div></div>;
+  }
 
-  if (!isAllowlisted && !isAdminRole) {
+  if (provider !== 'google.com') {
     return (
-      <div className="admin-access-denied">
-        <div className="denied-card">
-          <div className="denied-icon">🚫</div>
-          <h2>Access Denied</h2>
-          <p>
-            The account <strong>{user.email || user.uid}</strong> does not have administrative privileges.
-          </p>
-          <p className="denied-sub">
-            Only authorized owners in the admin allowlist are granted dashboard access.
-          </p>
-          <button className="admin-btn admin-btn-primary" onClick={onExitToPlanner}>
-            ← Return to Monthly Planner
+      <div className="ad-gate">
+        <div className="ad-gate-card">
+          <h1>Continue with Google</h1>
+          <p>For security, the admin dashboard needs a Google sign-in, so your Google account's 2-Step Verification protects it.</p>
+          <button className="ad-gate-btn" onClick={continueWithGoogle} disabled={busy}>
+            {busy ? 'Opening Google…' : 'Continue with Google'}
           </button>
+          {error && <p className="ad-gate-error">{error}</p>}
+          <button className="ad-gate-link" onClick={onExitToPlanner}>Back to Monthly Planner</button>
         </div>
       </div>
     );

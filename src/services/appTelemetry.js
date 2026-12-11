@@ -94,12 +94,6 @@ export async function initializeUserTelemetry(user) {
         }
       }
 
-      // Check if admin email and set role to admin if not already
-      const adminEmails = ['karthisethunathan@gmail.com', 'admin@fireapps.in'];
-      if (user.emailVerified && adminEmails.includes(user.email?.toLowerCase()) && data.role !== 'admin') {
-        updatePayload.role = 'admin';
-      }
-
       await updateDoc(userRef, updatePayload);
     }
 

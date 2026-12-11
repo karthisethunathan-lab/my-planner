@@ -1,16 +1,19 @@
 // src/App.jsx
-import { useState, useEffect } from 'react';
+import { useState, useEffect, lazy, Suspense } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
-import { auth, db } from './firebase';
+import { auth } from './firebase';
 import { initializeUserTelemetry } from './services/appTelemetry';
 import { setCrashTelemetryUser } from './services/crashTelemetry';
 import AuthScreen from './AuthScreen';
 import MonthlyPlanner from './MonthlyPlanner';
 import StandaloneWidget from './StandaloneWidget';
-import AdminDashboard from './admin/AdminDashboard';
 import LoadingScreen from './LoadingScreen';
+import AdminGuard from './admin/AdminGuard';
+import { Capacitor } from '@capacitor/core';
 import { applySystemBarTheme } from './services/systemBars';
+
+// Loaded only when /admin is opened, so the admin code is not part of the public app
+const AdminDashboard = lazy(() => import('./admin/AdminDashboard'));
 
 function App() {
   const isWidgetMode = new URLSearchParams(window.location.search).get('widget') === 'true';
@@ -95,20 +98,10 @@ function App() {
         } catch {
           // Ignore storage quota / private mode failures
         }
-        const isAdminEmail = currentUser.emailVerified && ['karthisethunathan@gmail.com', 'admin@fireapps.in'].includes(currentUser.email?.toLowerCase());
-        getDoc(doc(db, "users", currentUser.uid))
-          .then((userDocSnap) => {
-            if (userDocSnap.exists()) {
-              const role = userDocSnap.data().role;
-              setUserRole(role === 'admin' || isAdminEmail ? 'admin' : (role || 'user'));
-            } else {
-              setUserRole(isAdminEmail ? 'admin' : 'user');
-            }
-          })
-          .catch((error) => {
-            console.error("Error fetching user role:", error);
-            setUserRole(isAdminEmail ? 'admin' : 'user');
-          })
+        // Admin access comes only from the account's `admin` custom claim (set server-side)
+        currentUser.getIdTokenResult(window.location.pathname.startsWith('/admin'))
+          .then((tokenResult) => setUserRole(tokenResult.claims.admin === true ? 'admin' : 'user'))
+          .catch(() => setUserRole('user'))
           .finally(() => setAccessChecked(true));
 
         initializeUserTelemetry(currentUser);
@@ -146,9 +139,8 @@ function App() {
   }
 
   // ── Admin Dashboard Route (/admin) ──
-  const isAdminRoute = window.location.pathname.startsWith('/admin') || 
-                       window.location.hash === '#admin' || 
-                       new URLSearchParams(window.location.search).get('admin') === 'true';
+  // Website only: the Android app opens the website dashboard in the browser instead.
+  const isAdminRoute = !Capacitor.isNativePlatform() && window.location.pathname.startsWith('/admin');
 
   if (isAdminRoute) {
     if (!accessChecked) {
@@ -156,25 +148,27 @@ function App() {
     }
     if (!user) {
       return (
-        <AuthScreen 
+        <AuthScreen
           onContinueAsGuest={() => setIsGuest(false)}
           initialIsSignUp={false}
-          isDarkMode={isDarkMode} 
-          toggleTheme={toggleTheme} 
+          isDarkMode={isDarkMode}
+          toggleTheme={toggleTheme}
         />
       );
     }
+    const exitToPlanner = () => { window.location.href = '/'; };
+    // Non-admins never download the dashboard code
     return (
-      <AdminDashboard
-        user={user}
-        userRole={userRole}
-        isDarkMode={isDarkMode}
-        toggleTheme={toggleTheme}
-        onExitToPlanner={() => {
-          window.history.pushState({}, '', '/');
-          window.location.href = '/';
-        }}
-      />
+      <AdminGuard user={user} userRole={userRole} onExitToPlanner={exitToPlanner}>
+        <Suspense fallback={<LoadingScreen message="Opening dashboard…" />}>
+          <AdminDashboard
+            user={user}
+            isDarkMode={isDarkMode}
+            toggleTheme={toggleTheme}
+            onExitToPlanner={exitToPlanner}
+          />
+        </Suspense>
+      </AdminGuard>
     );
   }
 

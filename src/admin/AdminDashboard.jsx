@@ -1,6 +1,10 @@
-import { useState, useEffect } from 'react';
-import { adminApi } from './adminApi';
-import AdminGuard from './AdminGuard';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+import { auth } from '../firebase';
+import { adminApi, setReauthHandler } from './adminApi';
+import TodayView from './views/TodayView';
+import RevenueView from './views/RevenueView';
+import AuditView from './views/AuditView';
 import OverviewView from './views/OverviewView';
 import ReviewsView from './views/ReviewsView';
 import UsersView from './views/UsersView';
@@ -10,302 +14,258 @@ import VersionsView from './views/VersionsView';
 import CrashesView from './views/CrashesView';
 import PromotionView from './views/PromotionView';
 import {
-  IconDashboard,
-  IconStar,
-  IconUsers,
-  IconTraffic,
-  IconBell,
-  IconVersions,
-  IconCrash,
-  IconRefresh,
-  IconSun,
-  IconMoon,
-  IconCalendar,
-  IconZap,
-  IconMenu,
-  IconX,
-  IconSend,
+  IconDashboard, IconTraffic, IconUsers, IconCrown, IconShield, IconSend,
+  IconRefresh, IconSun, IconMoon, IconCalendar, IconActivity,
 } from './icons';
 import './AdminDashboard.css';
+import './AdminShell.css';
 
-export default function AdminDashboard({ user, userRole, isDarkMode, toggleTheme, onExitToPlanner }) {
-  const [activeTab, setActiveTab] = useState('overview');
-  const [dashboardData, setDashboardData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [syncing, setSyncing] = useState(false);
+/** Sections of the dashboard. Sections with tabs keep the earlier views as tabs for now. */
+const SECTIONS = [
+  { id: 'today', label: 'Today', icon: IconDashboard },
+  { id: 'growth', label: 'Growth', icon: IconTraffic, tabs: [{ id: 'traffic', label: 'Traffic' }, { id: 'charts', label: 'Charts' }] },
+  { id: 'users', label: 'Users', icon: IconUsers },
+  { id: 'revenue', label: 'Revenue', icon: IconCrown },
+  { id: 'quality', label: 'Quality', icon: IconShield, tabs: [{ id: 'crashes', label: 'Errors' }, { id: 'reviews', label: 'Reviews' }, { id: 'versions', label: 'Versions' }] },
+  { id: 'engage', label: 'Engage', icon: IconSend, tabs: [{ id: 'notifications', label: 'Notifications' }, { id: 'promotion', label: 'Promotion' }] },
+];
+const LOG = { id: 'log', label: 'Admin log', icon: IconActivity };
+const ALL = [...SECTIONS, LOG];
+
+// Older views navigate by their old tab names
+const OLD_TAB_TO_ROUTE = {
+  overview: ['today'], reviews: ['quality', 'reviews'], crashes: ['quality', 'crashes'], versions: ['quality', 'versions'],
+  users: ['users'], traffic: ['growth', 'traffic'], notifications: ['engage', 'notifications'], promotion: ['engage', 'promotion'],
+};
+
+/** Sections that need the (heavier) analytics payload */
+const NEEDS_ANALYTICS = new Set(['growth', 'users', 'revenue', 'quality']);
+
+function readRoute() {
+  const [s, t] = window.location.hash.replace(/^#/, '').split('/');
+  const section = ALL.find(x => x.id === s) || SECTIONS[0];
+  const tab = section.tabs ? (section.tabs.find(x => x.id === t) || section.tabs[0]).id : null;
+  return { section: section.id, tab };
+}
+
+export default function AdminDashboard({ user, isDarkMode, toggleTheme, onExitToPlanner }) {
+  const [route, setRoute] = useState(readRoute);
+  const [today, setToday] = useState(null);
+  const [todayError, setTodayError] = useState('');
+  const [todayLoading, setTodayLoading] = useState(true);
+  const [analytics, setAnalytics] = useState(null);
+  const [analyticsError, setAnalyticsError] = useState('');
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [dateRange, setDateRange] = useState(30);
-  const [lastRefreshed, setLastRefreshed] = useState(new Date());
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [loadError, setLoadError] = useState('');
+  const [syncing, setSyncing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [reauth, setReauth] = useState(null); // { resolve }
+  const [reauthBusy, setReauthBusy] = useState(false);
+  const [reauthError, setReauthError] = useState('');
+  const mainRef = useRef(null);
 
-  const loadData = async (days = dateRange) => {
-    setLoading(true);
-    setLoadError('');
-    try {
-      const data = await adminApi.getDashboardData(days);
-      setDashboardData(data);
-      setLastRefreshed(new Date());
-    } catch (err) {
-      console.error('Failed to load dashboard data:', err);
-      setLoadError(err.message || 'Could not load dashboard data.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
+  // ── Routing (hash, so the browser back button works between sections) ──
   useEffect(() => {
-    loadData(dateRange);
+    const onHash = () => setRoute(readRoute());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  const handleTabSelect = (tab) => {
-    setActiveTab(tab);
-    setSidebarOpen(false);
+  const go = useCallback((section, tab) => {
+    const sec = ALL.find(x => x.id === section) || SECTIONS[0];
+    const t = sec.tabs ? (sec.tabs.find(x => x.id === tab) || sec.tabs[0]).id : null;
+    const hash = `#${sec.id}${t ? '/' + t : ''}`;
+    if (window.location.hash !== hash) window.location.hash = hash;
+    else setRoute({ section: sec.id, tab: t });
+    mainRef.current?.scrollTo?.(0, 0);
+  }, []);
+  const goOld = useCallback((oldTab) => { const r = OLD_TAB_TO_ROUTE[oldTab] || ['today']; go(r[0], r[1]); }, [go]);
+
+  // ── Data ──
+  // fetch* only set state once the request settles; load* also show the loading state
+  const fetchToday = useCallback(() => adminApi.getToday()
+    .then((d) => { setToday(d); setTodayError(''); })
+    .catch((err) => setTodayError(err.message || 'Could not load today\'s data.'))
+    .finally(() => setTodayLoading(false)), []);
+  const loadToday = useCallback(() => { setTodayLoading(true); setTodayError(''); return fetchToday(); }, [fetchToday]);
+
+  const analyticsRequested = useRef(false);
+  const fetchAnalytics = useCallback((days) => adminApi.getDashboardData(days)
+    .then((d) => { setAnalytics(d); setAnalyticsError(''); })
+    .catch((err) => setAnalyticsError(err.message || 'Could not load analytics.'))
+    .finally(() => setAnalyticsLoading(false)), []);
+  const loadAnalytics = useCallback((days) => {
+    analyticsRequested.current = true;
+    setAnalyticsLoading(true); setAnalyticsError('');
+    return fetchAnalytics(days);
+  }, [fetchAnalytics]);
+
+  useEffect(() => { fetchToday(); }, [fetchToday]);
+  // The heavier analytics load only when a section that uses them is first opened
+  useEffect(() => {
+    if (NEEDS_ANALYTICS.has(route.section) && !analyticsRequested.current) {
+      analyticsRequested.current = true;
+      fetchAnalytics(dateRange);
+    }
+  }, [route.section, dateRange, fetchAnalytics]);
+
+  const refresh = () => {
+    if (route.section === 'today') loadToday();
+    if (NEEDS_ANALYTICS.has(route.section) || analytics) loadAnalytics(dateRange);
+    setRefreshKey(k => k + 1);
   };
 
-  const handleDateRangeChange = (days) => {
-    setDateRange(days);
-    loadData(days);
-  };
-
-  const handleSyncPlay = async () => {
+  const syncPlay = async () => {
     setSyncing(true);
-    setLoadError('');
+    try { await adminApi.syncPlayData(); await Promise.all([loadToday(), analytics ? loadAnalytics(dateRange) : null]); }
+    catch (err) { setTodayError('Play sync failed: ' + (err.message || 'unknown error')); }
+    finally { setSyncing(false); }
+  };
+
+  // ── "Confirm it's you" for risky actions ──
+  useEffect(() => {
+    setReauthHandler(() => new Promise((resolve) => { setReauthError(''); setReauth({ resolve }); }));
+    return () => setReauthHandler(null);
+  }, []);
+  const finishReauth = (ok) => { reauth?.resolve(ok); setReauth(null); setReauthBusy(false); };
+  const confirmWithGoogle = async () => {
+    setReauthBusy(true); setReauthError('');
     try {
-      await adminApi.syncPlayData();
-      await loadData(dateRange);
+      const gp = new GoogleAuthProvider();
+      gp.setCustomParameters({ login_hint: user.email || '' });
+      const result = await signInWithPopup(auth, gp);
+      if (result.user.uid !== user.uid) { setReauthError('That is a different Google account.'); setReauthBusy(false); return; }
+      finishReauth(true);
     } catch (err) {
-      console.error('Sync failed:', err);
-      setLoadError('Play sync failed: ' + (err.message || 'unknown error'));
-    } finally {
-      setSyncing(false);
+      setReauthBusy(false);
+      if (err?.code !== 'auth/popup-closed-by-user') setReauthError('Google sign-in did not finish. Try again.');
     }
   };
 
+  const current = ALL.find(s => s.id === route.section) || SECTIONS[0];
+  const attentionCount = (today?.attention || []).filter(a => a.severity !== 'info').length;
+
+  const analyticsGate = (render) => {
+    if (analyticsError) return <div className="ad-notice ad-notice-error" role="alert"><span>{analyticsError}</span><button className="ad-btn" onClick={() => loadAnalytics(dateRange)}>Retry</button></div>;
+    if (!analytics) return <div className="ad-loading">Loading…</div>; // first load in progress
+    return render();
+  };
+
+  let body;
+  switch (route.section) {
+    case 'today':
+      body = <TodayView data={today} loading={todayLoading} error={todayError} onRetry={loadToday} onOpen={go} onSyncPlay={syncPlay} syncing={syncing} userName={user?.displayName} />;
+      break;
+    case 'growth':
+      body = route.tab === 'charts'
+        ? analyticsGate(() => <OverviewView data={analytics} loading={analyticsLoading} onSync={syncPlay} syncing={syncing} onNavigate={goOld} dateRange={dateRange} isDarkMode={isDarkMode} />)
+        : analyticsGate(() => <TrafficView analytics={analytics?.analytics} dateRange={dateRange} onDateRangeChange={(d) => { setDateRange(d); loadAnalytics(d); }} />);
+      break;
+    case 'users':
+      body = <UsersView key={refreshKey} summary={analytics?.analytics?.summary} />;
+      break;
+    case 'revenue':
+      body = analyticsGate(() => <RevenueView analytics={analytics?.analytics} dateRange={dateRange} />);
+      break;
+    case 'quality':
+      if (route.tab === 'reviews') body = <ReviewsView key={refreshKey} />;
+      else if (route.tab === 'versions') body = analyticsGate(() => <VersionsView tracksInfo={analytics?.tracksInfo} analytics={analytics?.analytics} />);
+      else body = <CrashesView key={refreshKey} />;
+      break;
+    case 'engage':
+      body = route.tab === 'promotion' ? <PromotionView key={refreshKey} /> : <NotificationsView key={refreshKey} />;
+      break;
+    case 'log':
+      body = <AuditView key={refreshKey} currentUid={user?.uid} />;
+      break;
+    default:
+      body = null;
+  }
+
   return (
-    <AdminGuard user={user} userRole={userRole} onExitToPlanner={onExitToPlanner}>
-      <div className={`admin-app-container ${isDarkMode ? 'dark-theme' : 'light-theme'}`}>
-        {/* Mobile Sidebar Backdrop */}
-        <div
-          className={`sidebar-mobile-overlay ${sidebarOpen ? 'open' : ''}`}
-          onClick={() => setSidebarOpen(false)}
-        />
+    <div className={`admin-app-container ad-app ${isDarkMode ? 'dark-theme' : 'light-theme'}`}>
+      <aside className="ad-side" aria-label="Dashboard sections">
+        <div className="ad-brand">
+          <img src="/favicon.png" alt="" width="30" height="30" />
+          <div><strong>Monthly Planner</strong><span>Admin</span></div>
+        </div>
+        <nav className="ad-nav">
+          {SECTIONS.map(s => (
+            <button key={s.id} className={`ad-nav-item ${route.section === s.id ? 'is-active' : ''}`} onClick={() => go(s.id)} aria-current={route.section === s.id ? 'page' : undefined}>
+              <s.icon width={18} height={18} />
+              <span>{s.label}</span>
+              {s.id === 'today' && attentionCount > 0 && <em className="ad-badge" aria-label={`${attentionCount} items need attention`}>{attentionCount}</em>}
+            </button>
+          ))}
+        </nav>
+        <div className="ad-side-foot">
+          <button className={`ad-nav-item ${route.section === 'log' ? 'is-active' : ''}`} onClick={() => go('log')}>
+            <IconActivity width={18} height={18} /><span>Admin log</span>
+          </button>
+          <button className="ad-nav-item" onClick={toggleTheme}>
+            {isDarkMode ? <IconSun width={18} height={18} /> : <IconMoon width={18} height={18} />}<span>{isDarkMode ? 'Light mode' : 'Dark mode'}</span>
+          </button>
+          <button className="ad-nav-item" onClick={onExitToPlanner}>
+            <IconCalendar width={18} height={18} /><span>Open planner</span>
+          </button>
+          <div className="ad-me" title={user?.email || ''}>
+            <span className="ad-me-dot">{(user?.displayName || user?.email || 'A')[0].toUpperCase()}</span>
+            <span className="ad-me-name">{user?.displayName || 'Admin'}</span>
+          </div>
+        </div>
+      </aside>
 
-        {/* Sidebar */}
-        <aside className={`admin-sidebar ${sidebarOpen ? 'open' : ''}`}>
-          <div className="sidebar-brand">
-            <div className="brand-icon-box">
-              <IconZap width={20} height={20} strokeWidth={2.2} />
-            </div>
-            <div className="brand-info">
-              <span className="brand-name">Monthly Planner</span>
-              <span className="brand-tag">OWNER DASHBOARD</span>
-            </div>
-            <button
-              className="sidebar-close-btn"
-              onClick={() => setSidebarOpen(false)}
-              aria-label="Close navigation menu"
-            >
-              <IconX width={16} height={16} />
+      <div className="ad-main" ref={mainRef}>
+        <header className="ad-top">
+          <div className="ad-top-title">
+            <img className="ad-top-logo" src="/favicon.png" alt="" width="26" height="26" />
+            <h1>{current.label}</h1>
+          </div>
+          <div className="ad-top-actions">
+            <button className="ad-icon-btn ad-only-mobile" onClick={() => go('log')} aria-label="Admin log"><IconActivity width={18} height={18} /></button>
+            <button className="ad-icon-btn ad-only-mobile" onClick={toggleTheme} aria-label={isDarkMode ? 'Light mode' : 'Dark mode'}>
+              {isDarkMode ? <IconSun width={18} height={18} /> : <IconMoon width={18} height={18} />}
+            </button>
+            <button className="ad-btn" onClick={refresh} disabled={todayLoading || analyticsLoading}>
+              <IconRefresh width={15} height={15} className={todayLoading || analyticsLoading ? 'animate-spin' : ''} />
+              <span className="ad-hide-xs">Refresh</span>
             </button>
           </div>
+        </header>
 
-          <nav className="sidebar-nav">
-            <div className="nav-section-title">Navigation</div>
-            <button
-              className={`nav-item ${activeTab === 'overview' ? 'active' : ''}`}
-              onClick={() => handleTabSelect('overview')}
-            >
-              <span className="nav-icon"><IconDashboard width={17} height={17} /></span>
-              <span className="nav-label">Overview</span>
-            </button>
-
-            <button
-              className={`nav-item ${activeTab === 'reviews' ? 'active' : ''}`}
-              onClick={() => handleTabSelect('reviews')}
-            >
-              <span className="nav-icon"><IconStar width={17} height={17} /></span>
-              <span className="nav-label">Reviews</span>
-              {dashboardData?.attention?.unansweredReviews > 0 && (
-                <span className="nav-badge">{dashboardData.attention.unansweredReviews}</span>
-              )}
-            </button>
-
-            <button
-              className={`nav-item ${activeTab === 'users' ? 'active' : ''}`}
-              onClick={() => handleTabSelect('users')}
-            >
-              <span className="nav-icon"><IconUsers width={17} height={17} /></span>
-              <span className="nav-label">Users</span>
-            </button>
-
-            <button
-              className={`nav-item ${activeTab === 'traffic' ? 'active' : ''}`}
-              onClick={() => handleTabSelect('traffic')}
-            >
-              <span className="nav-icon"><IconTraffic width={17} height={17} /></span>
-              <span className="nav-label">Traffic</span>
-            </button>
-
-            <div className="nav-section-title" style={{ marginTop: '12px' }}>Operations</div>
-            <button
-              className={`nav-item ${activeTab === 'notifications' ? 'active' : ''}`}
-              onClick={() => handleTabSelect('notifications')}
-            >
-              <span className="nav-icon"><IconBell width={17} height={17} /></span>
-              <span className="nav-label">Notifications</span>
-            </button>
-
-            <button
-              className={`nav-item ${activeTab === 'versions' ? 'active' : ''}`}
-              onClick={() => handleTabSelect('versions')}
-            >
-              <span className="nav-icon"><IconVersions width={17} height={17} /></span>
-              <span className="nav-label">Versions</span>
-            </button>
-
-            <button
-              className={`nav-item ${activeTab === 'promotion' ? 'active' : ''}`}
-              onClick={() => handleTabSelect('promotion')}
-            >
-              <span className="nav-icon"><IconSend width={17} height={17} /></span>
-              <span className="nav-label">Promotion</span>
-            </button>
-
-            <button
-              className={`nav-item ${activeTab === 'crashes' ? 'active' : ''}`}
-              onClick={() => handleTabSelect('crashes')}
-            >
-              <span className="nav-icon"><IconCrash width={17} height={17} /></span>
-              <span className="nav-label">Crash Logs</span>
-              {dashboardData?.attention?.unresolvedErrors > 0 && (
-                <span className="nav-badge">{dashboardData.attention.unresolvedErrors}</span>
-              )}
-            </button>
-          </nav>
-
-          <div className="sidebar-footer">
-            <div className="admin-profile-chip">
-              <div className="chip-avatar">
-                {user?.email ? user.email[0].toUpperCase() : 'A'}
-              </div>
-              <div className="chip-details">
-                <span className="chip-email" title={user?.email}>{user?.email || 'Admin'}</span>
-                <span className="chip-role">Administrator</span>
-              </div>
-            </div>
-
-            <div className="sidebar-controls">
-              <button className="control-btn" onClick={toggleTheme} title="Toggle Dark/Light Mode">
-                {isDarkMode ? <><IconSun width={14} height={14} /> Light</> : <><IconMoon width={14} height={14} /> Dark</>}
-              </button>
-              <button className="control-btn exit-btn" onClick={onExitToPlanner} title="Open User App">
-                <IconCalendar width={14} height={14} /> Planner
-              </button>
-            </div>
+        {current.tabs && (
+          <div className="ad-tabs" role="tablist">
+            {current.tabs.map(t => (
+              <button key={t.id} role="tab" aria-selected={route.tab === t.id} className={`ad-tab ${route.tab === t.id ? 'is-active' : ''}`} onClick={() => go(current.id, t.id)}>{t.label}</button>
+            ))}
           </div>
-        </aside>
+        )}
 
-        {/* Main Content Area */}
-        <main className="admin-main">
-          {/* Top Bar */}
-          <header className="admin-header">
-            <div className="header-left">
-              <button
-                className="mobile-menu-btn"
-                onClick={() => setSidebarOpen(true)}
-                aria-label="Open navigation menu"
-              >
-                <IconMenu width={18} height={18} />
-              </button>
-              <h1 className="header-page-title">
-                {activeTab === 'overview' && 'Overview'}
-                {activeTab === 'reviews' && 'Google Play Customer Reviews'}
-                {activeTab === 'users' && 'User Management & Subscriptions'}
-                {activeTab === 'traffic' && 'Traffic, Stickiness & Engagement'}
-                {activeTab === 'notifications' && 'Broadcast Push Notifications'}
-                {activeTab === 'versions' && 'App Version & Release Tracking'}
-                {activeTab === 'crashes' && 'In-App Error & Crash Telemetry'}
-                {activeTab === 'promotion' && 'Promotion & Invites'}
-              </h1>
-            </div>
-
-            <div className="header-right">
-              <span className="sync-time-indicator">
-                Last synced: {lastRefreshed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-              </span>
-              <button
-                className="admin-btn admin-btn-secondary"
-                onClick={() => loadData(dateRange)}
-                disabled={loading}
-                title="Refresh all metrics from database"
-              >
-                <IconRefresh width={14} height={14} className={loading ? 'animate-spin' : ''} />
-                {loading ? 'Refreshing...' : 'Refresh'}
-              </button>
-            </div>
-          </header>
-
-          {/* Dynamic View Body */}
-          <section className="admin-content-pane">
-            {loadError && (
-              <div className="admin-error-banner" role="alert">
-                <span>⚠️ {loadError}</span>
-                <button className="admin-btn admin-btn-secondary" onClick={() => loadData(dateRange)} disabled={loading}>
-                  Retry
-                </button>
-              </div>
-            )}
-            {activeTab === 'overview' && (
-              <OverviewView
-                data={dashboardData}
-                loading={loading}
-                onSync={handleSyncPlay}
-                syncing={syncing}
-                onNavigate={handleTabSelect}
-                dateRange={dateRange}
-                isDarkMode={isDarkMode}
-              />
-            )}
-
-            {activeTab === 'reviews' && (
-              <ReviewsView />
-            )}
-
-            {activeTab === 'users' && (
-              <UsersView
-                summary={dashboardData?.analytics?.summary}
-              />
-            )}
-
-            {activeTab === 'traffic' && (
-              <TrafficView
-                analytics={dashboardData?.analytics}
-                dateRange={dateRange}
-                onDateRangeChange={handleDateRangeChange}
-              />
-            )}
-
-            {activeTab === 'notifications' && (
-              <NotificationsView />
-            )}
-
-            {activeTab === 'versions' && (
-              <VersionsView
-                tracksInfo={dashboardData?.tracksInfo}
-                analytics={dashboardData?.analytics}
-              />
-            )}
-
-            {activeTab === 'crashes' && (
-              <CrashesView />
-            )}
-
-            {activeTab === 'promotion' && (
-              <PromotionView />
-            )}
-          </section>
-        </main>
+        <main className={`ad-body ad-body-${route.section}`}>{body}</main>
       </div>
-    </AdminGuard>
+
+      <nav className="ad-bottom" aria-label="Dashboard sections">
+        {SECTIONS.map(s => (
+          <button key={s.id} className={`ad-bottom-item ${route.section === s.id ? 'is-active' : ''}`} onClick={() => go(s.id)} aria-current={route.section === s.id ? 'page' : undefined}>
+            <span className="ad-bottom-icon"><s.icon width={20} height={20} />{s.id === 'today' && attentionCount > 0 && <em className="ad-dot" />}</span>
+            <span>{s.label}</span>
+          </button>
+        ))}
+      </nav>
+
+      {reauth && (
+        <div className="ad-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ad-reauth-title">
+          <div className="ad-modal">
+            <h2 id="ad-reauth-title">Confirm it's you</h2>
+            <p>This action changes things for real users. Confirm with your Google account to continue.</p>
+            {reauthError && <p className="ad-modal-error">{reauthError}</p>}
+            <div className="ad-modal-actions">
+              <button className="ad-btn" onClick={() => finishReauth(false)} disabled={reauthBusy}>Cancel</button>
+              <button className="ad-btn ad-btn-primary" onClick={confirmWithGoogle} disabled={reauthBusy}>{reauthBusy ? 'Opening Google…' : 'Continue with Google'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

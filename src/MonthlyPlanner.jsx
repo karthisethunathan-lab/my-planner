@@ -2210,7 +2210,11 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
           }
         }}
         isAdmin={userRole === 'admin'}
-        onOpenAdmin={() => { window.location.href = '/admin'; }}
+        onOpenAdmin={() => {
+          // The dashboard is website-only: from the Android app, open it in the browser
+          if (Capacitor.isNativePlatform()) window.open('https://monthlyplanner.fireapps.in/admin', '_blank', 'noopener,noreferrer');
+          else window.location.href = '/admin';
+        }}
         onOpenInfo={(page) => { setIsMenuOpen(false); setInfoPage(page); }}
         onOpenProfile={() => { setIsMenuOpen(false); setIsProfileModalOpen(true); }}
         onLogout={() => {

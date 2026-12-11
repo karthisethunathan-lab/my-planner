@@ -24,7 +24,12 @@ async function getAuthHeader() {
   };
 }
 
-async function callAdminEndpoint(endpoint, options = {}) {
+// Risky actions need a recent sign-in. The dashboard registers a handler that asks the
+// admin to confirm with Google (a dialog, so the Google popup opens from a real click).
+let reauthHandler = null;
+export function setReauthHandler(fn) { reauthHandler = fn; }
+
+async function callAdminEndpoint(endpoint, options = {}, retried = false) {
   const headers = await getAuthHeader();
   let response;
   try {
@@ -38,7 +43,16 @@ async function callAdminEndpoint(endpoint, options = {}) {
 
   const body = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new Error(body?.error || body?.message || `Server error (${response.status})`);
+    if (body?.code === 'reauth_required' && !retried && reauthHandler) {
+      const confirmed = await reauthHandler();
+      if (confirmed) return callAdminEndpoint(endpoint, options, true);
+      const cancelled = new Error('Not done: confirm with Google to continue.');
+      cancelled.code = 'reauth_cancelled';
+      throw cancelled;
+    }
+    const err = new Error(body?.error || body?.message || `Server error (${response.status})`);
+    err.code = body?.code;
+    throw err;
   }
   if (body === null) {
     throw new Error('The server returned an unexpected response.');
@@ -52,6 +66,17 @@ const post = (endpoint, payload) => callAdminEndpoint(endpoint, {
 });
 
 export const adminApi = {
+  /** Today page: needs attention, key numbers, recent activity */
+  getToday() {
+    return callAdminEndpoint('/today');
+  },
+
+  /** Latest admin actions (server-written log) */
+  async getAuditLog() {
+    const res = await callAdminEndpoint('/audit');
+    return res.entries || [];
+  },
+
   /** Overview, analytics, subscriptions, attention counters, tracks and builds */
   getDashboardData(days = 30) {
     return callAdminEndpoint(`/dashboard?days=${days}`);

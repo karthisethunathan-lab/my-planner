@@ -7,15 +7,14 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == userId;
     }
 
-    // Helper: check if authenticated user is an authorized admin
+    // Helper: a dashboard admin. The only source is the `admin` custom claim, set by
+    // scripts/set-admin-claim.cjs with the service account; it counts only with a verified
+    // email and a Google sign-in (same checks as functions/admin/authHelper.js).
     function isAdmin() {
-      return request.auth != null && (
-        (request.auth.token.email_verified == true &&
-         request.auth.token.email in ['karthisethunathan@gmail.com', 'admin@fireapps.in']) ||
-        request.auth.token.admin == true ||
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
-         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
-      );
+      return request.auth != null
+        && request.auth.token.admin == true
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == "google.com";
     }
 
     // New app versions stamp the trial start with serverTimestamp(). Older versions (<= 1.0.7)
@@ -52,6 +51,12 @@ service cloud.firestore {
     }
 
     // Promotion: friends & family invite list (names, WhatsApp numbers). Admin only.
+    // Admin action log: written only by the server (Admin SDK), never from a browser
+    match /admin_audit/{entryId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
     match /promo_contacts/{contactId} {
       allow read, write: if isAdmin();
     }
@@ -97,8 +102,8 @@ service cloud.firestore {
       // - Admins have full update permissions
       // - Owners can update profile/planner fields, but never server-managed payment/admin fields,
       //   and trialActivationDate can only be set once if not already set.
+      // Admin changes to a profile (premium etc.) go through the admin API, which logs them.
       allow update: if request.auth != null && (
-        isAdmin() ||
         (isOwner(userId)
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
             'isPremium',
@@ -126,13 +131,13 @@ service cloud.firestore {
 
       // Match planner matrix subcollection
       match /planner_data/{monthId} {
-        allow read: if isOwner(userId) || isAdmin();
+        allow read: if isOwner(userId);
         allow write: if isOwner(userId);
       }
 
       // Match workout tracker history subcollection
       match /workout_history/{dateId} {
-        allow read: if isOwner(userId) || isAdmin();
+        allow read: if isOwner(userId);
         allow write: if isOwner(userId);
       }
     }
