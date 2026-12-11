@@ -136,8 +136,9 @@
     "notes": "Daily activity tracking for admin growth stats; admin menu opens the website dashboard.",
     "fileName": "app-release.aab",
     "fileSize": "6.55 MB",
-    "playTrack": "internal",
+    "playTrack": "internal, production",
     "status": "built",
-    "timestamp": "2026-12-11T08:37:59.645Z"
+    "timestamp": "2026-12-11T08:37:59.645Z",
+    "promotedToProductionAt": "2026-12-11T13:36:31.079Z"
   }
 ]
