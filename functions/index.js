@@ -470,9 +470,9 @@ const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { verifyAdmin, requireRecentLogin, auditLog } = require("./admin/authHelper");
 const { getTodayData } = require("./admin/todayService");
 const { computeSummary, getSummary } = require("./admin/summaryService");
-const { syncPlayConsoleStats, syncPlayReviews, replyToPlayReview, getPlayTracks } = require("./admin/playService");
+const { syncPlayConsoleStats, syncPlayReviews, replyToPlayReview } = require("./admin/playService");
 const { estimateNotificationRecipients, sendAdminNotification, processScheduledNotifications } = require("./admin/notificationsService");
-const { getDashboardAnalytics } = require("./admin/analyticsService");
+const ops = require("./admin/opsService");
 
 /**
  * Scheduled function running daily at 02:00 UTC to sync Google Play Console data
@@ -566,39 +566,51 @@ exports.adminApi = onRequest({
             return res.status(200).json({ entries: snap.docs.map(d => ({ id: d.id, ...d.data() })) });
         }
 
-        // 1. GET /api/admin/dashboard
-        if (path.endsWith("/dashboard")) {
-            const daysRange = parseInt(req.query.days || req.body.days || 30, 10);
-            const analytics = await getDashboardAnalytics(daysRange);
+        // 0c. Phase 3 pages. Every change is checked here and written to the audit log.
+        const body = req.body || {};
+        const needPost = () => { if (req.method !== "POST") { const e = new Error("Method Not Allowed"); e.statusCode = 405; throw e; } };
 
-            // Fetch latest play_stats
-            let playStats = null;
-            const playDoc = await db.collection("play_stats").doc("latest").get();
-            if (playDoc.exists) {
-                playStats = playDoc.data();
-            } else {
-                playStats = await syncPlayConsoleStats();
-            }
-
-            // Fetch tracks
-            const tracksInfo = await getPlayTracks();
-
-            // Fetch recent builds
-            const buildsSnap = await db.collection("builds").orderBy("timestamp", "desc").limit(10).get();
-            const builds = buildsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-
-            return res.status(200).json({
-                adminUser: {
-                    uid: adminUser.uid,
-                    email: adminUser.email
-                },
-                analytics,
-                attention: analytics.attention,
-                subscriptions: analytics.subscriptions,
-                playStats,
-                tracksInfo,
-                builds
-            });
+        if (path.endsWith("/users/detail")) {
+            return res.status(200).json(await ops.getUserDetail(String(req.query.uid || body.uid || "")));
+        }
+        if (path.endsWith("/errors/update")) {
+            needPost();
+            const result = await ops.updateErrors(body.ids, body.action);
+            await auditLog(adminUser, `errors.${body.action}`, { count: result.updated, sample: String(body.message || "").slice(0, 80) });
+            return res.status(200).json(result);
+        }
+        if (path.endsWith("/errors")) {
+            return res.status(200).json({ errors: await ops.listErrors() });
+        }
+        if (path.endsWith("/versions")) {
+            return res.status(200).json(await ops.getVersionsData());
+        }
+        if (path.endsWith("/promo/add")) {
+            needPost();
+            const result = await ops.addContacts(body.entries, body.countryCode);
+            if (result.added.length) await auditLog(adminUser, "promo.add", { count: result.added.length });
+            return res.status(200).json(result);
+        }
+        if (path.endsWith("/promo/update")) {
+            needPost();
+            const contact = await ops.updateContact(String(body.code || ""), body.change || {});
+            await auditLog(adminUser, body.change?.inviteSent ? "promo.invite_sent" : "promo.update", { code: contact.code, status: contact.status });
+            return res.status(200).json({ contact });
+        }
+        if (path.endsWith("/promo/delete")) {
+            needPost();
+            const result = await ops.deleteContact(String(body.code || ""));
+            await auditLog(adminUser, "promo.delete", { code: result.deleted });
+            return res.status(200).json(result);
+        }
+        if (path.endsWith("/promo/config")) {
+            needPost();
+            const config = await ops.savePromoConfig(body);
+            await auditLog(adminUser, "promo.message", { length: config.inviteTemplate.length });
+            return res.status(200).json({ config });
+        }
+        if (path.endsWith("/promo")) {
+            return res.status(200).json(await ops.listPromo({ sync: req.query.sync !== "0" }));
         }
 
         // 2. POST /api/admin/play/sync
@@ -650,10 +662,10 @@ exports.adminApi = onRequest({
                     subscriptionStatus: data.subscriptionStatus || "",
                     premiumActivationDate: data.premiumActivationDate || "",
                     lastActive: data.lastActive || data.createdAt || "",
-                    appVersion: data.appVersion || "1.0.4",
-                    appBuildCode: data.appBuildCode || 5,
-                    platform: data.platform || "android",
-                    role: data.role || "user",
+                    appVersion: data.appVersion || "",
+                    appBuildCode: data.appBuildCode || 0,
+                    platform: data.platform || "",
+                    referral: data.referral ? { source: data.referral.source || null, medium: data.referral.medium || null, code: data.referral.code || null } : null,
                     hasFcmToken: !!data.fcmToken,
                     paymentProvider: data.paymentProvider || (data.playPurchaseToken ? "google_play" : (data.razorpaySubscriptionId ? "razorpay" : "")),
                     cancelAtCycleEnd: data.cancelAtCycleEnd === true,

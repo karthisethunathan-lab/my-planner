@@ -82,11 +82,6 @@ export const adminApi = {
     return res.entries || [];
   },
 
-  /** Overview, analytics, subscriptions, attention counters, tracks and builds */
-  getDashboardData(days = 30) {
-    return callAdminEndpoint(`/dashboard?days=${days}`);
-  },
-
   /** Pull fresh Play data (tracks, reviews, vitals) */
   syncPlayData() {
     return post('/play/sync');
@@ -102,13 +97,58 @@ export const adminApi = {
     return post('/play/reply', { reviewId, replyText });
   },
 
-  getUsers({ tab = 'all', search = '', sortBy = 'createdAt', sortDir = 'desc', page = 1, pageSize = 20, exportCsv = false }) {
-    return post('/users', { tab, search, sortBy, sortDir, page, pageSize, exportCsv });
-  },
-
   /** Grant or revoke complimentary Premium (not for paid subscriptions) */
   setUserPremium(uid, action, { planTier = 'yearly', reason = '' } = {}) {
     return post('/users/premium', { uid, action, planTier, reason });
+  },
+
+  /** All users (list fields only) for the Users page */
+  async getAllUsers() {
+    const res = await post('/users', { exportCsv: true });
+    return res.users || [];
+  },
+
+  /** One user's account facts for the side panel (no habit content) */
+  getUserDetail(uid) {
+    return callAdminEndpoint(`/users/detail?uid=${encodeURIComponent(uid)}`);
+  },
+
+  async getErrors() {
+    const res = await callAdminEndpoint('/errors');
+    return res.errors || [];
+  },
+
+  /** action: resolve | reopen | delete */
+  updateErrors(ids, action, message = '') {
+    return post('/errors/update', { ids, action, message });
+  },
+
+  getVersions() {
+    return callAdminEndpoint('/versions');
+  },
+
+  /** Invite contacts + saved message; sync=true also checks who has joined */
+  getPromo(sync = true) {
+    return callAdminEndpoint(`/promo${sync ? '' : '?sync=0'}`);
+  },
+
+  addPromoContacts(entries, countryCode) {
+    return post('/promo/add', { entries, countryCode });
+  },
+
+  /** change: { status } | { note } | { group } | { inviteSent: true } */
+  async updatePromoContact(code, change) {
+    const res = await post('/promo/update', { code, change });
+    return res.contact;
+  },
+
+  deletePromoContact(code) {
+    return post('/promo/delete', { code });
+  },
+
+  async savePromoConfig(inviteTemplate, countryCode) {
+    const res = await post('/promo/config', { inviteTemplate, countryCode });
+    return res.config;
   },
 
   estimateNotificationRecipients(filter) {
@@ -126,10 +166,5 @@ export const adminApi = {
   async getNotificationHistory() {
     const res = await callAdminEndpoint('/notifications/history');
     return res.history || [];
-  },
-
-  async getBuilds() {
-    const res = await callAdminEndpoint('/builds');
-    return res.builds || [];
   }
 };

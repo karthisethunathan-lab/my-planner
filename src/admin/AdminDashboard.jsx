@@ -6,20 +6,20 @@ import TodayView from './views/TodayView';
 import RevenueView from './views/RevenueView';
 import GrowthView from './views/GrowthView';
 import AuditView from './views/AuditView';
-import ReviewsView from './views/ReviewsView';
-import UsersView from './views/UsersView';
-import NotificationsView from './views/NotificationsView';
-import VersionsView from './views/VersionsView';
-import CrashesView from './views/CrashesView';
-import PromotionView from './views/PromotionView';
+import UsersPage from './views/UsersPage';
+import ErrorsPage from './views/ErrorsPage';
+import ReviewsPage from './views/ReviewsPage';
+import VersionsPage from './views/VersionsPage';
+import NotificationsPage from './views/NotificationsPage';
+import PromotionPage from './views/PromotionPage';
 import {
   IconDashboard, IconTraffic, IconUsers, IconCrown, IconShield, IconSend,
   IconRefresh, IconSun, IconMoon, IconCalendar, IconActivity,
 } from './icons';
-import './AdminDashboard.css';
+import './AdminBase.css';
 import './AdminShell.css';
 
-/** Sections of the dashboard. Sections with tabs keep the earlier views as tabs for now. */
+/** Sections of the dashboard; Quality and Engage have tabs. */
 const SECTIONS = [
   { id: 'today', label: 'Today', icon: IconDashboard },
   { id: 'growth', label: 'Growth', icon: IconTraffic },
@@ -31,9 +31,6 @@ const SECTIONS = [
 const LOG = { id: 'log', label: 'Admin log', icon: IconActivity };
 const ALL = [...SECTIONS, LOG];
 
-
-/** Sections that need the (heavier) analytics payload */
-const NEEDS_ANALYTICS = new Set(['users', 'quality']);
 /** Sections that read the nightly growth & revenue summary */
 const NEEDS_SUMMARY = new Set(['growth', 'revenue']);
 
@@ -49,10 +46,6 @@ export default function AdminDashboard({ user, isDarkMode, toggleTheme, onExitTo
   const [today, setToday] = useState(null);
   const [todayError, setTodayError] = useState('');
   const [todayLoading, setTodayLoading] = useState(true);
-  const [analytics, setAnalytics] = useState(null);
-  const [analyticsError, setAnalyticsError] = useState('');
-  const [analyticsLoading, setAnalyticsLoading] = useState(false);
-  const [dateRange] = useState(30);
   const [summary, setSummary] = useState(null);
   const [summaryError, setSummaryError] = useState('');
   const [summaryLoading, setSummaryLoading] = useState(false);
@@ -87,17 +80,6 @@ export default function AdminDashboard({ user, isDarkMode, toggleTheme, onExitTo
     .finally(() => setTodayLoading(false)), []);
   const loadToday = useCallback(() => { setTodayLoading(true); setTodayError(''); return fetchToday(); }, [fetchToday]);
 
-  const analyticsRequested = useRef(false);
-  const fetchAnalytics = useCallback((days) => adminApi.getDashboardData(days)
-    .then((d) => { setAnalytics(d); setAnalyticsError(''); })
-    .catch((err) => setAnalyticsError(err.message || 'Could not load analytics.'))
-    .finally(() => setAnalyticsLoading(false)), []);
-  const loadAnalytics = useCallback((days) => {
-    analyticsRequested.current = true;
-    setAnalyticsLoading(true); setAnalyticsError('');
-    return fetchAnalytics(days);
-  }, [fetchAnalytics]);
-
   const summaryRequested = useRef(false);
   const fetchSummary = useCallback((recalc) => adminApi.getSummary(recalc)
     .then((d) => { setSummary(d); setSummaryError(''); })
@@ -109,24 +91,16 @@ export default function AdminDashboard({ user, isDarkMode, toggleTheme, onExitTo
   }, [route.section, fetchSummary]);
 
   useEffect(() => { fetchToday(); }, [fetchToday]);
-  // The heavier analytics load only when a section that uses them is first opened
-  useEffect(() => {
-    if (NEEDS_ANALYTICS.has(route.section) && !analyticsRequested.current) {
-      analyticsRequested.current = true;
-      fetchAnalytics(dateRange);
-    }
-  }, [route.section, dateRange, fetchAnalytics]);
 
   const refresh = () => {
     if (route.section === 'today') loadToday();
-    if (NEEDS_ANALYTICS.has(route.section) || analytics) loadAnalytics(dateRange);
     if (NEEDS_SUMMARY.has(route.section)) { setSummaryLoading(true); fetchSummary(false); }
     setRefreshKey(k => k + 1);
   };
 
   const syncPlay = async () => {
     setSyncing(true);
-    try { await adminApi.syncPlayData(); await Promise.all([loadToday(), analytics ? loadAnalytics(dateRange) : null]); }
+    try { await adminApi.syncPlayData(); await loadToday(); }
     catch (err) { setTodayError('Play sync failed: ' + (err.message || 'unknown error')); }
     finally { setSyncing(false); }
   };
@@ -154,12 +128,6 @@ export default function AdminDashboard({ user, isDarkMode, toggleTheme, onExitTo
   const current = ALL.find(s => s.id === route.section) || SECTIONS[0];
   const attentionCount = (today?.attention || []).filter(a => a.severity !== 'info').length;
 
-  const analyticsGate = (render) => {
-    if (analyticsError) return <div className="ad-notice ad-notice-error" role="alert"><span>{analyticsError}</span><button className="ad-btn" onClick={() => loadAnalytics(dateRange)}>Retry</button></div>;
-    if (!analytics) return <div className="ad-loading">Loading…</div>; // first load in progress
-    return render();
-  };
-
   let body;
   switch (route.section) {
     case 'today':
@@ -169,18 +137,18 @@ export default function AdminDashboard({ user, isDarkMode, toggleTheme, onExitTo
       body = <GrowthView summary={summary} loading={summaryLoading} error={summaryError} onRecalculate={recalcSummary} isDarkMode={isDarkMode} />;
       break;
     case 'users':
-      body = <UsersView key={refreshKey} summary={analytics?.analytics?.summary} />;
+      body = <UsersPage key={refreshKey} onOpen={go} />;
       break;
     case 'revenue':
       body = <RevenueView summary={summary} error={summaryError} onRetry={recalcSummary} isDarkMode={isDarkMode} />;
       break;
     case 'quality':
-      if (route.tab === 'reviews') body = <ReviewsView key={refreshKey} />;
-      else if (route.tab === 'versions') body = analyticsGate(() => <VersionsView tracksInfo={analytics?.tracksInfo} analytics={analytics?.analytics} />);
-      else body = <CrashesView key={refreshKey} />;
+      if (route.tab === 'reviews') body = <ReviewsPage key={refreshKey} />;
+      else if (route.tab === 'versions') body = <VersionsPage key={refreshKey} onOpen={go} isDarkMode={isDarkMode} />;
+      else body = <ErrorsPage key={refreshKey} />;
       break;
     case 'engage':
-      body = route.tab === 'promotion' ? <PromotionView key={refreshKey} /> : <NotificationsView key={refreshKey} />;
+      body = route.tab === 'promotion' ? <PromotionPage key={refreshKey} /> : <NotificationsPage key={refreshKey} />;
       break;
     case 'log':
       body = <AuditView key={refreshKey} currentUid={user?.uid} />;
@@ -190,7 +158,7 @@ export default function AdminDashboard({ user, isDarkMode, toggleTheme, onExitTo
   }
 
   return (
-    <div className={`admin-app-container ad-app ${isDarkMode ? 'dark-theme' : 'light-theme'}`}>
+    <div className={`ad-app ${isDarkMode ? 'dark-theme' : 'light-theme'}`}>
       <aside className="ad-side" aria-label="Dashboard sections">
         <div className="ad-brand">
           <img src="/favicon.png" alt="" width="30" height="30" />
@@ -233,8 +201,8 @@ export default function AdminDashboard({ user, isDarkMode, toggleTheme, onExitTo
             <button className="ad-icon-btn ad-only-mobile" onClick={toggleTheme} aria-label={isDarkMode ? 'Light mode' : 'Dark mode'}>
               {isDarkMode ? <IconSun width={18} height={18} /> : <IconMoon width={18} height={18} />}
             </button>
-            <button className="ad-btn" onClick={refresh} disabled={todayLoading || analyticsLoading || summaryLoading}>
-              <IconRefresh width={15} height={15} className={todayLoading || analyticsLoading ? 'animate-spin' : ''} />
+            <button className="ad-btn" onClick={refresh} disabled={todayLoading || summaryLoading}>
+              <IconRefresh width={15} height={15} className={todayLoading || summaryLoading ? 'animate-spin' : ''} />
               <span className="ad-hide-xs">Refresh</span>
             </button>
           </div>

@@ -28,26 +28,26 @@ service cloud.firestore {
              || request.resource.data.trialActivationDate is string;
     }
 
-    // Admin Dashboard Collections
+    // Admin dashboard data. The dashboard reads and changes these only through the admin
+    // API (server, Admin SDK), which checks the admin and logs each change. No browser access.
     match /play_stats/{docId} {
-      allow read, write: if isAdmin();
+      allow read, write: if false;
     }
 
     match /reviews/{reviewId} {
-      allow read, write: if isAdmin();
+      allow read, write: if false;
     }
 
     match /builds/{buildId} {
-      allow read: if request.auth != null;
-      allow write: if isAdmin();
+      allow read, write: if false;
     }
 
     match /notifications_history/{notificationId} {
-      allow read, write: if isAdmin();
+      allow read, write: if false;
     }
 
     match /admin_config/{docId} {
-      allow read, write: if isAdmin();
+      allow read, write: if false;
     }
 
     // Admin action log: written only by the server (Admin SDK), never from a browser
@@ -73,9 +73,9 @@ service cloud.firestore {
         && timestamp.date(int(request.resource.data.date[0:4]), int(request.resource.data.date[5:7]), int(request.resource.data.date[8:10])) < request.time + duration.value(2, 'd');
     }
 
-    // Promotion: friends & family invite list (names, WhatsApp numbers). Admin only.
+    // Promotion: friends & family invite list (names, WhatsApp numbers). Server only.
     match /promo_contacts/{contactId} {
-      allow read, write: if isAdmin();
+      allow read, write: if false;
     }
 
     match /app_crashes/{crashId} {
@@ -85,13 +85,13 @@ service cloud.firestore {
                     && request.resource.data.message.size() <= 600
                     && request.resource.data.timestamp is string
                     && (!('stack' in request.resource.data) || request.resource.data.stack == null || (request.resource.data.stack is string && request.resource.data.stack.size() <= 3500));
-      allow read, update, delete: if isAdmin();
+      allow read, update, delete: if false; // the admin API reads and resolves reports
     }
 
     // Match users documents
     match /users/{userId} {
-      // Restrict profile reads to the profile owner or an authorized admin
-      allow read: if isOwner(userId) || isAdmin();
+      // Only the owner reads a profile; the admin dashboard reads through the server
+      allow read: if isOwner(userId);
 
       // Allow creating user profiles during signup without pre-set payment/admin fields
       allow create: if request.auth != null && request.auth.uid == userId
