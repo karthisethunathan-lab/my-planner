@@ -132,6 +132,11 @@ export const adminApi = {
     return callAdminEndpoint('/lifetime');
   },
 
+  /** /premium landing page funnel by source and campaign, last 30 days */
+  getLanding() {
+    return callAdminEndpoint('/landing');
+  },
+
   /** Invite contacts + saved message; sync=true also checks who has joined */
   getPromo(sync = true) {
     return callAdminEndpoint(`/promo${sync ? '' : '?sync=0'}`);

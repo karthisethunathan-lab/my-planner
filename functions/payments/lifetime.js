@@ -257,6 +257,36 @@ async function confirmPlayPurchase(uid, productId, purchaseToken) {
   return { pending: false, ...granted };
 }
 
+// ── /premium landing page funnel ──
+const LANDING_STEPS = ["view", "signin", "checkout", "paid"];
+const cleanTag = (v) => String(v || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 40);
+
+/** Adds one to a step for (source, campaign) on today's IST date. */
+async function trackLanding({ step, source, campaign }) {
+  if (!LANDING_STEPS.includes(step)) return;
+  const key = `${cleanTag(source) || "direct"}__${cleanTag(campaign) || "none"}`;
+  const day = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+  await db().collection("landing_stats").doc(day).set(
+    { [key]: { [step]: admin.firestore.FieldValue.increment(1) } }, { merge: true });
+}
+
+/** Last 30 days, by source and campaign, for the admin Growth page. */
+async function getLandingStats() {
+  const since = new Date(Date.now() + 5.5 * 3600 * 1000 - 29 * 86400000).toISOString().slice(0, 10);
+  const snap = await db().collection("landing_stats").where(admin.firestore.FieldPath.documentId(), ">=", since).get();
+  const rows = new Map();
+  const total = { view: 0, signin: 0, checkout: 0, paid: 0 };
+  snap.docs.forEach((d) => {
+    Object.entries(d.data()).forEach(([key, counts]) => {
+      const [source, campaign] = key.split("__");
+      const row = rows.get(key) || { source, campaign, view: 0, signin: 0, checkout: 0, paid: 0 };
+      LANDING_STEPS.forEach((s) => { const n = Number(counts?.[s] || 0); row[s] += n; total[s] += n; });
+      rows.set(key, row);
+    });
+  });
+  return { since, total, rows: [...rows.values()].sort((a, b) => b.view - a.view).slice(0, 50) };
+}
+
 /** Lifetime numbers for the admin Revenue page. */
 async function getLifetimeStats() {
   const [state, cfg, salesSnap] = await Promise.all([
@@ -287,4 +317,5 @@ module.exports = {
   OFFER, PLAY_SKU, isLifetimeSku, isLifetime,
   getOfferFor, grantLifetime, revokeLifetime,
   createRazorpayOrder, confirmRazorpayPayment, confirmPlayPurchase, getLifetimeStats,
+  trackLanding, getLandingStats,
 };

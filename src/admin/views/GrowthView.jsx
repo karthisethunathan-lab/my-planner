@@ -3,6 +3,7 @@ import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Toolti
 import { IconRefresh } from '../icons';
 import { CHART } from '../chartTheme';
 import ChartTip from './ChartTip';
+import LandingFunnel from './LandingFunnel';
 
 const fmtDay = (k) => new Date(k + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 const fmtWeek = (k) => `Week of ${fmtDay(k)}`;
@@ -122,6 +123,8 @@ export default function GrowthView({ summary, loading, error, onRecalculate, isD
           </div>
         </section>
       </div>
+
+      <LandingFunnel />
 
       <section className="ad-card">
         <div className="ad-card-head"><h3>Retention by sign-up week</h3><span className="ad-muted">% who used the app in each week after signing up</span></div>

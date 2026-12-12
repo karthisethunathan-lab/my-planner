@@ -456,6 +456,11 @@ exports.verifyPlaySubscription = onRequest({
 exports.lifetimeApi = onRequest({ cors: ALLOWED_ORIGINS, secrets: [RAZORPAY_KEY_SECRET, PLAY_SERVICE_ACCOUNT_JSON], memory: "256MiB", timeoutSeconds: 60 }, async (req, res) => {
     const route = String(req.path || "").replace(/^\/api\/lifetime/, "").replace(/\/+$/, "") || "/";
     try {
+        // Landing page funnel counts (no sign-in; values are cleaned and only ever incremented)
+        if (route === "/track" && req.method === "POST") {
+            await lifetime.trackLanding(req.body || {});
+            return res.status(204).send("");
+        }
         if (route === "/offer" && req.method === "GET") {
             let uid = null;
             if (req.headers.authorization) uid = (await verifyCallerToken(req)).uid;
@@ -699,6 +704,9 @@ exports.adminApi = onRequest({
         }
         if (path.endsWith("/lifetime")) {
             return res.status(200).json(await lifetime.getLifetimeStats());
+        }
+        if (path.endsWith("/landing")) {
+            return res.status(200).json(await lifetime.getLandingStats());
         }
         if (path.endsWith("/versions")) {
             return res.status(200).json(await ops.getVersionsData());

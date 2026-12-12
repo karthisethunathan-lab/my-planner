@@ -14,6 +14,8 @@ import { applySystemBarTheme } from './services/systemBars';
 
 // Loaded only when /admin is opened, so the admin code is not part of the public app
 const AdminDashboard = lazy(() => import('./admin/AdminDashboard'));
+// Ad landing page (/premium): plan → sign in → pay → app
+const PremiumLanding = lazy(() => import('./premium/PremiumLanding'));
 
 function App() {
   const isWidgetMode = new URLSearchParams(window.location.search).get('widget') === 'true';
@@ -132,6 +134,15 @@ function App() {
 
   if (isStaticRedirectRoute) {
     return null;
+  }
+
+  // ── Premium landing page (/premium) ── website only; shown straight away, it handles sign-in itself
+  if (!Capacitor.isNativePlatform() && /^\/premium\/?$/.test(window.location.pathname)) {
+    return (
+      <Suspense fallback={<LoadingScreen message="Loading…" />}>
+        <PremiumLanding />
+      </Suspense>
+    );
   }
 
   if (routingLoading) {
