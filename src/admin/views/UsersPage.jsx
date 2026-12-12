@@ -27,7 +27,7 @@ function matches(u, filter) {
 function Chips({ u }) {
   return (
     <span className="ad-chips">
-      {u.isPremium && <span className="ad-chip is-premium"><IconCrown width={11} height={11} />{u.premiumPlanTier === 'monthly' ? 'Monthly' : u.premiumPlanTier === 'yearly' ? 'Yearly' : 'Premium'}</span>}
+      {u.isPremium && <span className="ad-chip is-premium"><IconCrown width={11} height={11} />{u.premiumPlanTier === 'monthly' ? 'Monthly' : u.premiumPlanTier === 'yearly' ? 'Yearly' : u.premiumPlanTier === 'lifetime' ? 'Lifetime' : 'Premium'}</span>}
       {onTrial(u) && <span className="ad-chip is-trial">Trial</span>}
       {u.cancelAtCycleEnd && u.isPremium && <span className="ad-chip is-warn">Cancelling</span>}
       <span className="ad-chip">{platformLabel(u.platform)}{u.appVersion ? ` ${u.appVersion}` : ''}</span>
@@ -134,6 +134,7 @@ function UserPanel({ user, onClose, onChanged, onNotify }) {
                     <select className="ad-input ad-input-sm" value={plan} onChange={(e) => setPlan(e.target.value)} aria-label="Plan">
                       <option value="yearly">Yearly</option>
                       <option value="monthly">Monthly</option>
+                      <option value="lifetime">Lifetime</option>
                     </select>
                     <input className="ad-input" placeholder="Reason, e.g. support case" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} />
                     <button className="ad-btn ad-btn-primary" disabled={busy} onClick={() => changePremium('grant')}>{busy ? 'Working…' : 'Give Premium'}</button>

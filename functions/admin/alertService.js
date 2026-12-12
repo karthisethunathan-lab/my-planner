@@ -94,7 +94,7 @@ async function onReviewCreated(review) {
   });
 }
 
-const PLAN = (u) => (u.premiumPlanTier === "yearly" ? "Yearly" : u.premiumPlanTier === "monthly" ? "Monthly" : "Premium");
+const PLAN = (u) => (u.premiumPlanTier === "lifetime" ? "Lifetime" : u.premiumPlanTier === "yearly" ? "Yearly" : u.premiumPlanTier === "monthly" ? "Monthly" : "Premium");
 const VIA = { google_play: "Google Play", razorpay: "Razorpay" };
 
 async function onUserUpdated(before, after) {
@@ -102,7 +102,11 @@ async function onUserUpdated(before, after) {
   const provider = after.paymentProvider || (after.playPurchaseToken ? "google_play" : after.razorpaySubscriptionId ? "razorpay" : "");
   if (!VIA[provider]) return; // complimentary Premium is given by an admin, no alert needed
   const name = String(after.username || after.displayName || "A user").split(/\s+/)[0];
-  if (before.isPremium !== true && after.isPremium === true) {
+  if (before.premiumPlanTier !== "lifetime" && after.premiumPlanTier === "lifetime" && after.isPremium === true) {
+    const price = after.lifetime && after.lifetime.priceInr ? ` for ₹${after.lifetime.priceInr}` : "";
+    const up = before.isPremium === true ? ` (upgraded from ${PLAN(before)})` : "";
+    await sendAlert("subscribers", { title: "Lifetime sale 🎉", body: `${name} bought Lifetime${price} via ${VIA[provider]}${up}.` });
+  } else if (before.isPremium !== true && after.isPremium === true) {
     await sendAlert("subscribers", { title: "New subscriber 🎉", body: `${name} started ${PLAN(after)} via ${VIA[provider]}.` });
   } else if (before.cancelAtCycleEnd !== true && after.cancelAtCycleEnd === true && after.isPremium === true) {
     await sendAlert("subscribers", { title: "Subscription cancelling", body: `${name} cancelled ${PLAN(after)}. Premium stays until the period ends.` });

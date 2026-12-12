@@ -11,6 +11,7 @@ const { defineSecret } = require("firebase-functions/params");
 const RAZORPAY_KEY_SECRET = defineSecret("RAZORPAY_KEY_SECRET");
 const RAZORPAY_WEBHOOK_SECRET = defineSecret("RAZORPAY_WEBHOOK_SECRET");
 const PLAY_SERVICE_ACCOUNT_JSON = defineSecret("PLAY_SERVICE_ACCOUNT_JSON");
+const lifetime = require("./payments/lifetime");
 
 // Initialize Firebase Admin globally to satisfy system initialization container checks
 initializeApp();
@@ -159,6 +160,10 @@ exports.razorpayWebhook = onRequest({ cors: false, secrets: [RAZORPAY_KEY_SECRET
                 // Ignore cancellation of an older subscription (e.g. the monthly plan we
                 // auto-cancel after a yearly upgrade) so the user's new plan stays active.
                 const currentSnap = await userDocRef.get();
+                if (currentSnap.exists && lifetime.isLifetime(currentSnap.data())) {
+                    console.log(`Ignoring ${event} for ${subscriptionObj.id}; user ${userUid} has Lifetime Premium`);
+                    return res.status(200).send("OK");
+                }
                 const currentSubId = currentSnap.exists ? currentSnap.data().razorpaySubscriptionId : null;
                 if (currentSubId && currentSubId !== subscriptionObj.id) {
                     console.log(`Ignoring ${event} for old subscription ${subscriptionObj.id}; user ${userUid} is on ${currentSubId}`);
@@ -191,6 +196,11 @@ exports.razorpayWebhook = onRequest({ cors: false, secrets: [RAZORPAY_KEY_SECRET
 
                 try {
                     const userDoc = await userDocRef.get();
+                    if (userDoc.exists && lifetime.isLifetime(userDoc.data())) {
+                        console.warn(`subscription.charged for ${subscriptionObj.id} but user ${userUid} has Lifetime; cancelling the subscription`);
+                        try { await getRazorpayClient().subscriptions.cancel(subscriptionObj.id, false); } catch (e) { console.error("Cancel after Lifetime failed:", e.message); }
+                        return res.status(200).send("OK");
+                    }
                     if (userDoc.exists) {
                         const userData = userDoc.data();
                         const oldSubscriptionId = userData.razorpaySubscriptionId;
@@ -225,6 +235,15 @@ exports.razorpayWebhook = onRequest({ cors: false, secrets: [RAZORPAY_KEY_SECRET
 
                 console.log(`Updated premium status to TRUE (${planTier}) for user: ${userUid}`);
             }
+        } else if (event === "order.paid") {
+            // Backup for Lifetime purchases when the buyer closed the page before the app confirmed
+            const orderObj = payload.order?.entity || {};
+            const paymentObj = payload.payment?.entity || {};
+            const notes = orderObj.notes || {};
+            if (notes.product === "lifetime" && notes.firebase_user_uid && paymentObj.id) {
+                await lifetime.confirmRazorpayPayment(notes.firebase_user_uid, { orderId: orderObj.id, paymentId: paymentObj.id }, { fromWebhook: true });
+                console.log(`Lifetime granted from order.paid for user ${notes.firebase_user_uid}`);
+            }
         } else if (event === "refund.processed" || event === "refund.created") {
             const refundObj = payload.refund.entity;
             const paymentId = refundObj.payment_id;
@@ -249,6 +268,18 @@ exports.razorpayWebhook = onRequest({ cors: false, secrets: [RAZORPAY_KEY_SECRET
                 let subscriptionId = null;
                 if (userDoc.exists) {
                     subscriptionId = userDoc.data().razorpaySubscriptionId;
+                }
+
+                // Lifetime: only a refund of the Lifetime payment itself takes Premium away.
+                if (userDoc.exists && lifetime.isLifetime(userDoc.data())) {
+                    const lt = userDoc.data().lifetime || {};
+                    if (lt.paymentId && lt.paymentId === paymentId) {
+                        await lifetime.revokeLifetime(userUid, "refunded");
+                        console.log(`Lifetime refunded for user ${userUid}`);
+                    } else {
+                        console.log(`Ignoring refund of ${paymentId}; user ${userUid} has Lifetime from another payment`);
+                    }
+                    return res.status(200).send("OK");
                 }
 
                 // A refund on a payment from an older subscription must not revoke the current plan.
@@ -290,7 +321,7 @@ exports.razorpayWebhook = onRequest({ cors: false, secrets: [RAZORPAY_KEY_SECRET
 
 exports.verifyPlaySubscription = onRequest({
     cors: ALLOWED_ORIGINS,
-    secrets: [PLAY_SERVICE_ACCOUNT_JSON],
+    secrets: [PLAY_SERVICE_ACCOUNT_JSON, RAZORPAY_KEY_SECRET],
     minInstances: 0,
     maxInstances: 10,
     memory: "512MiB",
@@ -309,8 +340,21 @@ exports.verifyPlaySubscription = onRequest({
             return res.status(400).json({ error: "Invalid or missing purchaseToken." });
         }
 
+        // Lifetime is a one-time product, checked differently from subscriptions
+        if (lifetime.isLifetimeSku(productId)) {
+            const lt = await lifetime.confirmPlayPurchase(uid, productId, purchaseToken);
+            if (lt.pending) return res.status(202).json({ pending: true, error: "Your payment is pending. Premium unlocks as soon as Google Play confirms it." });
+            return res.status(200).json({ success: true, planTier: "lifetime", productId, oldSubscription: lt.oldSubscription, oldProvider: lt.oldProvider });
+        }
+
         const { verifyPlaySubscriptionToken } = require("./admin/playService");
         const verification = await verifyPlaySubscriptionToken(purchaseToken);
+
+        // A Lifetime member re-checking an old subscription keeps Lifetime either way
+        const lifetimeSnap = await admin.firestore().collection("users").doc(uid).get();
+        if (lifetimeSnap.exists && lifetime.isLifetime(lifetimeSnap.data())) {
+            return res.status(200).json({ success: true, planTier: "lifetime", productId: lifetimeSnap.data().playProductId || "" });
+        }
 
         if (!verification.active) {
             const db = admin.firestore();
@@ -403,6 +447,41 @@ exports.verifyPlaySubscription = onRequest({
     }
 });
 
+/**
+ * Lifetime Premium (website checkout + offer details for the app).
+ *   GET  /api/lifetime/offer            current price, founding seats left, upgrade eligibility (token optional)
+ *   POST /api/lifetime/order { kind }   Razorpay one-time order ("upgrade" for Yearly subscribers)
+ *   POST /api/lifetime/confirm { orderId, paymentId, signature }
+ */
+exports.lifetimeApi = onRequest({ cors: ALLOWED_ORIGINS, secrets: [RAZORPAY_KEY_SECRET, PLAY_SERVICE_ACCOUNT_JSON], memory: "256MiB", timeoutSeconds: 60 }, async (req, res) => {
+    const route = String(req.path || "").replace(/^\/api\/lifetime/, "").replace(/\/+$/, "") || "/";
+    try {
+        if (route === "/offer" && req.method === "GET") {
+            let uid = null;
+            if (req.headers.authorization) uid = (await verifyCallerToken(req)).uid;
+            res.set("Cache-Control", "private, no-store");
+            return res.status(200).json(await lifetime.getOfferFor(uid));
+        }
+        if (req.method !== "POST") return res.status(405).json({ error: "Method Not Allowed" });
+        const { uid } = await verifyCallerToken(req);
+        if (route === "/order") {
+            const kind = req.body?.kind === "upgrade" ? "upgrade" : "lifetime";
+            return res.status(200).json(await lifetime.createRazorpayOrder(uid, kind));
+        }
+        if (route === "/confirm") {
+            const { orderId, paymentId, signature } = req.body || {};
+            const out = await lifetime.confirmRazorpayPayment(uid, { orderId, paymentId, signature });
+            return res.status(200).json({ success: true, planTier: "lifetime", ...out });
+        }
+        return res.status(404).json({ error: "Not found" });
+    } catch (error) {
+        const status = error.statusCode || 500;
+        if (status >= 500) console.error("lifetimeApi error:", error);
+        const rzpDesc = error?.error?.description;
+        return res.status(status).json({ error: status < 500 ? error.message : (rzpDesc || "Lifetime checkout failed. Please try again.") });
+    }
+});
+
 exports.cancelSubscription = onRequest({ cors: ALLOWED_ORIGINS, secrets: [RAZORPAY_KEY_SECRET] }, async (req, res) => {
     if (req.method !== "POST") {
         return res.status(405).json({ error: "Method Not Allowed" });
@@ -429,6 +508,9 @@ exports.cancelSubscription = onRequest({ cors: ALLOWED_ORIGINS, secrets: [RAZORP
         }
 
         const userData = userDoc.data();
+        if (lifetime.isLifetime(userData)) {
+            return res.status(409).json({ error: "You have Lifetime Premium, so there is nothing to cancel." });
+        }
         if (userData.razorpaySubscriptionId !== subscriptionId) {
             return res.status(403).json({ error: "Unauthorized access: Subscription ID mismatch." });
         }
@@ -615,6 +697,9 @@ exports.adminApi = onRequest({
         if (path.endsWith("/errors")) {
             return res.status(200).json({ errors: await ops.listErrors() });
         }
+        if (path.endsWith("/lifetime")) {
+            return res.status(200).json(await lifetime.getLifetimeStats());
+        }
         if (path.endsWith("/versions")) {
             return res.status(200).json(await ops.getVersionsData());
         }
@@ -797,7 +882,7 @@ exports.adminApi = onRequest({
                 if (current.isPremium === true) return res.status(409).json({ error: "This user already has Premium." });
                 update = {
                     isPremium: true,
-                    premiumPlanTier: planTier === "monthly" ? "monthly" : "yearly",
+                    premiumPlanTier: ["monthly", "yearly", "lifetime"].includes(planTier) ? planTier : "yearly",
                     subscriptionStatus: "active",
                     paymentProvider: "manual",
                     premiumActivationDate: nowIso,

@@ -1,6 +1,7 @@
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import { CHART } from '../chartTheme';
 import ChartTip from './ChartTip';
+import LifetimeCard from './LifetimeCard';
 
 const fmtMonth = (m) => new Date(m + '-01T00:00:00').toLocaleDateString(undefined, { month: 'short', year: '2-digit' });
 
@@ -18,7 +19,7 @@ export default function RevenueView({ summary, error, onRetry, isDarkMode }) {
 
   const tiles = [
     { label: 'Active Premium', value: r.activePremium ?? 0, sub: `${r.cancelAtPeriodEnd || 0} cancelling at period end` },
-    { label: 'Est. monthly revenue', value: `₹${(r.estimatedMonthlyInr || 0).toLocaleString('en-IN')}`, sub: 'paid plans at ₹19 / ₹129 a year' },
+    { label: 'Est. monthly revenue', value: `₹${(r.estimatedMonthlyInr || 0).toLocaleString('en-IN')}`, sub: 'subscriptions at ₹19 / ₹129 a year · Lifetime below' },
     { label: 'Trial to paid', value: t.conversionRate === null || t.conversionRate === undefined ? '—' : `${t.conversionRate}%`, sub: `${t.converted90d || 0} of ${t.started90d || 0} trials · 90 days` },
     { label: 'Churn', value: r.churn30d === null || r.churn30d === undefined ? '—' : `${r.churn30d}%`, sub: `${r.cancelled30d || 0} ended · last 30 days` },
     { label: 'Refunds', value: r.refunds30d || 0, sub: `last 30 days · ${r.refundsAll || 0} in total` },
@@ -51,6 +52,8 @@ export default function RevenueView({ summary, error, onRetry, isDarkMode }) {
         ))}
       </section>
 
+      <LifetimeCard />
+
       <section className="ad-card">
         <div className="ad-card-head"><h3>New Premium vs cancellations</h3><span className="ad-muted">Last 6 months</span></div>
         <ul className="ad-legend" aria-hidden="true">
@@ -79,7 +82,7 @@ export default function RevenueView({ summary, error, onRetry, isDarkMode }) {
 
       <div className="ad-two">
         <section className="ad-card"><div className="ad-card-head"><h3>Plans</h3><span className="ad-muted">Active Premium</span></div>
-          {split([{ label: 'Yearly', value: plan.yearly || 0 }, { label: 'Monthly', value: plan.monthly || 0 }, { label: 'Other', value: plan.other || 0 }])}
+          {split([{ label: 'Lifetime', value: plan.lifetime || 0 }, { label: 'Yearly', value: plan.yearly || 0 }, { label: 'Monthly', value: plan.monthly || 0 }, { label: 'Other', value: plan.other || 0 }])}
         </section>
         <section className="ad-card"><div className="ad-card-head"><h3>Paid through</h3><span className="ad-muted">Active Premium</span></div>
           {split([{ label: 'Google Play', value: prov.google_play || 0 }, { label: 'Razorpay', value: prov.razorpay || 0 }, { label: 'Complimentary', value: prov.manual || 0 }, { label: 'Other', value: prov.other || 0 }])}

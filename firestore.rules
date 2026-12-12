@@ -112,7 +112,8 @@ service cloud.firestore {
                       'playOrderId',
                       'playProductId',
                       'playExpiryTime',
-                      'paymentProvider'
+                      'paymentProvider',
+                      'lifetime'
                     ]);
 
       // Allow updating user profile:
@@ -138,7 +139,8 @@ service cloud.firestore {
             'playOrderId',
             'playProductId',
             'playExpiryTime',
-            'paymentProvider'
+            'paymentProvider',
+            'lifetime'
           ])
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['trialActivationDate'])
               || ((!('trialActivationDate' in resource.data) || resource.data.trialActivationDate == null)

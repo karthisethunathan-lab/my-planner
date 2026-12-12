@@ -368,11 +368,48 @@ async function verifyPlaySubscriptionToken(purchaseToken) {
   };
 }
 
+/**
+ * Checks a one-time (Lifetime) purchase. purchaseState: 0 purchased, 1 cancelled/refunded, 2 pending.
+ * Play rejects a token that does not belong to productId, so the product is verified too.
+ */
+async function verifyPlayProductToken(productId, purchaseToken) {
+  const auth = getPlayAuthClient();
+  if (!auth) throw new Error("Google Play Service Account is not configured on the server.");
+  const play = google.androidpublisher({ version: "v3", auth });
+  const res = await play.purchases.products.get({ packageName: DEFAULT_PACKAGE_NAME, productId, token: purchaseToken });
+  const d = res.data || {};
+  const state = Number(d.purchaseState);
+  if (Number(d.acknowledgementState) === 0 && state === 0) {
+    // The app acknowledges too; this is a safety net so Play never auto-refunds a paid purchase.
+    play.purchases.products.acknowledge({ packageName: DEFAULT_PACKAGE_NAME, productId, token: purchaseToken, requestBody: {} })
+      .catch((err) => console.warn("Play acknowledge (server):", err.message));
+  }
+  return {
+    purchased: state === 0,
+    pending: state === 2,
+    cancelled: state === 1,
+    orderId: d.orderId || "",
+    purchaseTimeMillis: d.purchaseTimeMillis || null,
+    regionCode: d.regionCode || "",
+    obfuscatedExternalAccountId: d.obfuscatedExternalAccountId || null,
+  };
+}
+
+/** Stops a Play subscription renewing (the buyer keeps it until it would have ended). */
+async function cancelPlaySubscription(subscriptionId, purchaseToken) {
+  const auth = getPlayAuthClient();
+  if (!auth) throw new Error("Google Play Service Account is not configured on the server.");
+  const play = google.androidpublisher({ version: "v3", auth });
+  await play.purchases.subscriptions.cancel({ packageName: DEFAULT_PACKAGE_NAME, subscriptionId, token: purchaseToken });
+}
+
 module.exports = {
   DEFAULT_PACKAGE_NAME,
   syncPlayConsoleStats,
   syncPlayReviews,
   replyToPlayReview,
   getPlayTracks,
-  verifyPlaySubscriptionToken
+  verifyPlaySubscriptionToken,
+  verifyPlayProductToken,
+  cancelPlaySubscription
 };

@@ -3180,6 +3180,13 @@ body {
 .pw-plan:hover { transform: translateY(-1px); }
 .pw-plan.is-selected { border-color: var(--pw-brand); background: var(--pw-bg); box-shadow: 0 6px 18px rgba(244,140,36,.18); }
 .pw-plan:focus-visible { outline: 2px solid var(--pw-teal); outline-offset: 2px; }
+/* Lifetime: full-width card under Monthly and Yearly */
+.pw-plan.is-wide { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto; grid-template-areas: "name price" "save was"; align-items: center; column-gap: 10px; row-gap: 2px; padding: 18px 44px 14px 16px; }
+.pw-plan.is-wide .pw-plan-name { grid-area: name; }
+.pw-plan.is-wide .pw-plan-price { grid-area: price; justify-self: end; }
+.pw-plan.is-wide .pw-plan-was { grid-area: was; justify-self: end; }
+.pw-plan.is-wide .pw-plan-save { grid-area: save; justify-self: start; margin-top: 2px; }
+.pw-plan.is-wide .pw-plan-flag { left: 14px; right: auto; background: var(--pw-brand); }
 .pw-plan-flag { position: absolute; top: -10px; right: 12px; font-size: 10.5px; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; padding: 3px 8px; border-radius: 999px; color: #fff; background: var(--pw-teal); }
 .pw-plan-radio { position: absolute; top: 14px; right: 14px; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--pw-line); box-sizing: border-box; }
 .pw-plan.is-selected .pw-plan-radio { border: 5px solid var(--pw-brand); }
@@ -3336,6 +3343,7 @@ body {
 .sub-footer-actions .sub-btn { margin-top: 0; }
 
 .sub-plan-picker { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sub-plan-picker > :nth-child(3) { grid-column: 1 / -1; }
 .sub-plan-option { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 12px; border-radius: 12px; border: 2px solid var(--pw-line); background: var(--pw-soft); color: var(--pw-text); font-family: inherit; text-align: left; cursor: pointer; }
 .sub-plan-option.is-selected { border-color: var(--pw-brand); background: var(--pw-bg); }
 .sub-plan-option-name { font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }

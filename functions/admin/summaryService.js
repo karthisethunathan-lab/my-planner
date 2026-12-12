@@ -109,7 +109,7 @@ async function computeSummary() {
   const funnel = { signedUp: 0, setUpHabits: 0, cameBack: 0, premium: 0 };
   const funnelSince = addDays(today, -30);
   const cohorts = new Map(); // week → [{ signup, uid }]
-  const rev = { activePremium: 0, byPlan: { monthly: 0, yearly: 0, other: 0 }, byProvider: { google_play: 0, razorpay: 0, manual: 0, other: 0 }, cancelAtPeriodEnd: 0 };
+  const rev = { activePremium: 0, byPlan: { monthly: 0, yearly: 0, lifetime: 0, other: 0 }, byProvider: { google_play: 0, razorpay: 0, manual: 0, other: 0 }, cancelAtPeriodEnd: 0 };
   const trials = { started90d: 0, converted90d: 0, active: 0 };
   let cancelled30d = 0;
   let refunds30d = 0;
@@ -160,7 +160,7 @@ async function computeSummary() {
     if (isPremium) {
       rev.activePremium++;
       const plan = String(u.premiumPlanTier || "").toLowerCase();
-      rev.byPlan[plan === "monthly" || plan === "yearly" ? plan : "other"]++;
+      rev.byPlan[plan === "monthly" || plan === "yearly" || plan === "lifetime" ? plan : "other"]++;
       const provider = u.paymentProvider || (u.playPurchaseToken ? "google_play" : (u.razorpaySubscriptionId ? "razorpay" : "other"));
       rev.byProvider[rev.byProvider[provider] !== undefined ? provider : "other"]++;
       if (u.cancelAtCycleEnd === true) rev.cancelAtPeriodEnd++;

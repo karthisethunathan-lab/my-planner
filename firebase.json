@@ -84,6 +84,10 @@
         "function": "verifyPlaySubscription"
       },
       {
+        "source": "/api/lifetime/**",
+        "function": "lifetimeApi"
+      },
+      {
         "source": "/api/admin/**",
         "function": "adminApi"
       },

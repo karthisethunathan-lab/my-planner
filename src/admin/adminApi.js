@@ -127,6 +127,11 @@ export const adminApi = {
     return callAdminEndpoint('/versions');
   },
 
+  /** Lifetime Premium sales, founding seats left, recent sales */
+  getLifetime() {
+    return callAdminEndpoint('/lifetime');
+  },
+
   /** Invite contacts + saved message; sync=true also checks who has joined */
   getPromo(sync = true) {
     return callAdminEndpoint(`/promo${sync ? '' : '?sync=0'}`);
