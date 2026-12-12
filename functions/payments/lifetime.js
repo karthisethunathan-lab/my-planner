@@ -1,6 +1,6 @@
 // Lifetime Premium: one payment, Premium forever.
-// Founding offer: ₹299 (shown against ₹999) for the first 500 buyers or until 31 Jan 2027, then ₹499.
-// Yearly subscribers can switch for ₹199 while the founding offer runs.
+// Early bird offer ("founding" in code and data): ₹299 (shown against ₹999) for the first 500 buyers or until 31 Jan 2027, then ₹499.
+// Yearly subscribers can switch for ₹199 while the early bird offer runs.
 // Sold through Razorpay (website, one-time order) and Google Play (one-time products below).
 const admin = require("firebase-admin");
 const crypto = require("crypto");
@@ -262,12 +262,19 @@ const LANDING_STEPS = ["view", "signin", "checkout", "paid"];
 const cleanTag = (v) => String(v || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 40);
 
 /** Adds one to a step for (source, campaign) on today's IST date. */
+// Anyone can call /track, so a day holds at most this many source/campaign pairs;
+// anything past that is counted under other__overflow.
+const MAX_LANDING_KEYS_PER_DAY = 150;
+
 async function trackLanding({ step, source, campaign }) {
   if (!LANDING_STEPS.includes(step)) return;
-  const key = `${cleanTag(source) || "direct"}__${cleanTag(campaign) || "none"}`;
+  let key = `${cleanTag(source) || "direct"}__${cleanTag(campaign) || "none"}`;
   const day = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
-  await db().collection("landing_stats").doc(day).set(
-    { [key]: { [step]: admin.firestore.FieldValue.increment(1) } }, { merge: true });
+  const ref = db().collection("landing_stats").doc(day);
+  const snap = await ref.get();
+  const existing = snap.exists ? snap.data() : {};
+  if (!(key in existing) && Object.keys(existing).length >= MAX_LANDING_KEYS_PER_DAY) key = "other__overflow";
+  await ref.set({ [key]: { [step]: admin.firestore.FieldValue.increment(1) } }, { merge: true });
 }
 
 /** Last 30 days, by source and campaign, for the admin Growth page. */

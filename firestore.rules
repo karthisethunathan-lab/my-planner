@@ -81,10 +81,22 @@ service cloud.firestore {
     match /app_crashes/{crashId} {
       // Allow client devices to log bounded crash telemetry without exposing read/update/delete
       allow create: if request.resource.data.keys().hasAll(['message', 'timestamp'])
+                    && request.resource.data.keys().hasOnly([
+                      'message', 'stack', 'source', 'lineno', 'colno', 'type', 'platform',
+                      'appVersion', 'appBuildCode', 'url', 'userAgent', 'userId', 'userEmail',
+                      'status', 'timestamp'
+                    ])
                     && request.resource.data.message is string
                     && request.resource.data.message.size() <= 600
                     && request.resource.data.timestamp is string
-                    && (!('stack' in request.resource.data) || request.resource.data.stack == null || (request.resource.data.stack is string && request.resource.data.stack.size() <= 3500));
+                    && request.resource.data.timestamp.size() <= 40
+                    && (!('status' in request.resource.data) || request.resource.data.status == 'unresolved')
+                    && (!('stack' in request.resource.data) || request.resource.data.stack == null || (request.resource.data.stack is string && request.resource.data.stack.size() <= 3500))
+                    && (!('url' in request.resource.data) || (request.resource.data.url is string && request.resource.data.url.size() <= 2000))
+                    && (!('userAgent' in request.resource.data) || (request.resource.data.userAgent is string && request.resource.data.userAgent.size() <= 600))
+                    && (!('source' in request.resource.data) || request.resource.data.source == null || (request.resource.data.source is string && request.resource.data.source.size() <= 300))
+                    && (!('userId' in request.resource.data) || (request.resource.data.userId is string && request.resource.data.userId.size() <= 128))
+                    && (!('userEmail' in request.resource.data) || (request.resource.data.userEmail is string && request.resource.data.userEmail.size() <= 320));
       allow read, update, delete: if false; // the admin API reads and resolves reports
     }
 
