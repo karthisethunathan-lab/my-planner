@@ -1562,6 +1562,21 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
           }
         }
       });
+
+      // Razorpay refused or the bank declined: tell the buyer and alert the admin (billing errors page a phone)
+      rzp.on('payment.failed', (resp) => {
+        const e = resp?.error || {};
+        reportCrash({
+          message: `Razorpay Lifetime payment failed: [${e.code || ''}/${e.reason || ''}] ${e.description || 'Unknown'}`,
+          stack: null,
+          source: 'MonthlyPlanner.jsx:executeLifetimeCheckout',
+          type: 'billing_error'
+        });
+        showAlert(
+          `Your payment didn't go through${e.description ? `: ${e.description}` : '.'} If money left your account, your bank returns it automatically within 5–7 working days. Please try again later or write to admin@fireapps.in.`,
+          "Payment not completed", "error"
+        );
+      });
       rzp.open();
     } catch (err) {
       console.error("Lifetime checkout failed:", err);
@@ -1692,6 +1707,21 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
 
       // Initialize the checkout overlay popup screen frame natively
       const rzpWindowInstance = new window.Razorpay(checkoutOptions);
+
+      // Razorpay refused or the bank declined: tell the buyer and alert the admin (billing errors page a phone)
+      rzpWindowInstance.on('payment.failed', (resp) => {
+        const e = resp?.error || {};
+        reportCrash({
+          message: `Razorpay subscription payment failed: [${e.code || ''}/${e.reason || ''}] ${e.description || 'Unknown'}`,
+          stack: null,
+          source: 'MonthlyPlanner.jsx:executeRazorpayPremiumCheckout',
+          type: 'billing_error'
+        });
+        showAlert(
+          `Your payment didn't go through${e.description ? `: ${e.description}` : '.'} If money left your account, your bank returns it automatically within 5–7 working days. Please try again later or write to admin@fireapps.in.`,
+          "Payment not completed", "error"
+        );
+      });
       rzpWindowInstance.open();
     } catch (err) {
       console.error("Payment initialization failed:", err);
