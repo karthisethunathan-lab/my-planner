@@ -39,7 +39,7 @@ export const daysSince = (v) => { const d = toDate(v); return d ? (Date.now() - 
 
 const CHANNELS = {
   whatsapp_status: 'WhatsApp status', instagram: 'Instagram', facebook: 'Facebook', linkedin: 'LinkedIn',
-  youtube: 'YouTube', telegram: 'Telegram', reddit: 'Reddit', email: 'Email',
+  youtube: 'YouTube', telegram: 'Telegram', reddit: 'Reddit', email: 'Email', fireapps: 'fireapps.in',
 };
 
 /** Same grouping as the server's Growth "Where users come from" table. */

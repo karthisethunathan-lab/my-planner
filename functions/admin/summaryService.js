@@ -20,6 +20,7 @@ const PRICE_INR = { monthly: 19, yearly: 129 };
 const CHANNELS = {
   whatsapp_status: "WhatsApp status", instagram: "Instagram", facebook: "Facebook", linkedin: "LinkedIn",
   youtube: "YouTube", telegram: "Telegram", reddit: "Reddit", email: "Email signature", whatsapp: "WhatsApp",
+  fireapps: "fireapps.in",
 };
 
 const toDate = (v) => {
