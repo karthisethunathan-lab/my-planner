@@ -140,5 +140,15 @@
     "status": "built",
     "timestamp": "2026-12-11T08:37:59.645Z",
     "promotedToProductionAt": "2026-12-11T13:36:31.079Z"
+  },
+  {
+    "versionName": "1.0.18",
+    "versionCode": 19,
+    "notes": "Lifetime Premium in the app; press and hold to reorder habits; refreshed growth dashboard; XP fixes; no website payment mention in the app.",
+    "fileName": "app-release.aab",
+    "fileSize": "6.56 MB",
+    "playTrack": "internal",
+    "status": "built",
+    "timestamp": "2026-12-12T15:06:34.348Z"
   }
 ]

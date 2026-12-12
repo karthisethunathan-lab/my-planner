@@ -69,7 +69,7 @@ function isPlayBillingUnavailableError(err) {
     || msg.includes('billing service unavailable')
     || msg.includes('billing_unavailable');
 }
-const PLAY_BILLING_UNAVAILABLE_MSG = 'Google Play purchases are not available on this phone right now. Please update the Google Play Store app (open Play Store → Profile → Settings → About → Update Play Store), make sure you are signed in to Play Store, and try again. You can also upgrade from the website at monthlyplanner.fireapps.in.';
+const PLAY_BILLING_UNAVAILABLE_MSG = 'Google Play purchases are not available on this phone right now. Please update the Google Play Store app (open Play Store → Profile → Settings → About → Update Play Store), make sure you are signed in to Play Store, and try again.';
 
 // Month results popup: wording, icon and confetti depend on how much of the month was done
 function getMonthResultTier(pct, habitCount) {
