@@ -2,8 +2,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   RadialBarChart, RadialBar, PolarAngleAxis,
-  PieChart, Pie, Cell, Tooltip, ResponsiveContainer,
-  LineChart, Line, XAxis, YAxis, CartesianGrid
+  Tooltip, ResponsiveContainer,
+  AreaChart, Area, XAxis, YAxis, CartesianGrid
 } from 'recharts';
 import { doc, getDoc, setDoc, updateDoc, collection, getDocs, onSnapshot, serverTimestamp } from "firebase/firestore";
 import { signOut } from "firebase/auth";
@@ -16,6 +16,9 @@ import { splitHabitName } from './habitsData';
 import { PLAY_STORE_URL } from './appLinks';
 import { openPlayStoreListing } from './services/appTelemetry';
 import HeatmapCalendar from './HeatmapCalendar';
+import { ProgressRing } from './GrowthBits';
+import { VIZ_ICONS, GRIP_ICON } from './growthIcons';
+import useHabitReorder from './useHabitReorder';
 import MiniWidget from './MiniWidget';
 import LoadingScreen from './LoadingScreen';
 import { syncHabitsToNativeWidget, checkAndSyncPendingWidgetToggles } from './widgetBridge';
@@ -215,16 +218,21 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   const [doubleClickModal, setDoubleClickModal] = useState({ show: false, key: '', goalId: '', day: '' });
   const [reasonNotes, setReasonNotes] = useState({});
   const [reasonInput, setReasonInput] = useState('');
-  const [draggedGoalIndex, setDraggedGoalIndex] = useState(null);
   const [mobileLayoutMode, setMobileLayoutMode] = useState('daily');
 
   const [isPremium, setIsPremium] = useState(false);
   const [trialActivationDate, setTrialActivationDate] = useState(null);
   const [isTrialExpiredPopupOpen, setIsTrialExpiredPopupOpen] = useState(false);
   const [xp, setXp] = useState(0);
+  // Always the latest XP, so quick taps in a row never add to a stale value
+  const xpRef = useRef(0);
+  const setXpTracked = (next) => { xpRef.current = next; setXp(next); };
+  const [pickedRingId, setPickedRingId] = useState(null);
+  const [trendIdx, setTrendIdx] = useState(null);
+  const [heatmapMonths, setHeatmapMonths] = useState({});
+  const [heatmapVersion, setHeatmapVersion] = useState(0);
   const [levelUpLevel, setLevelUpLevel] = useState(null);
   const [dashboardVisualView, setDashboardVisualView] = useState('rings');
-  const [yearlyCompletionData, setYearlyCompletionData] = useState({});
   const [isPaywallOpen, setIsPaywallOpen] = useState(false);
   const [paywallReason, setPaywallReason] = useState('');
   const [selectedBillingPeriod, setSelectedBillingPeriod] = useState('monthly');
@@ -557,7 +565,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       const now = Date.now();
       const hasActiveTrial = parsedGuestTrialDate && (now - parsedGuestTrialDate.getTime() < 3 * 24 * 60 * 60 * 1000);
       setIsPremium(hasActiveTrial);
-      setXp(pData.xp || 0);
+      setXpTracked(pData.xp || 0);
 
       const isTrialExpired = parsedGuestTrialDate && (now - parsedGuestTrialDate.getTime() >= 3 * 24 * 60 * 60 * 1000);
       if (isTrialExpired && !hasActiveTrial && !sessionStorage.getItem('trial_expired_popup_shown')) {
@@ -642,7 +650,8 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
           cancelledDate: pData.premiumCancelledDate || '',
           cancelAtCycleEnd: pData.cancelAtCycleEnd || false,
           paymentProvider: pData.paymentProvider || (pData.playPurchaseToken ? 'google_play' : 'razorpay'),
-          expiryTime: pData.playExpiryTime || ''
+          expiryTime: pData.playExpiryTime || '',
+          lifetimePurchasedAt: pData.lifetime?.purchasedAt || ''
         });
 
         const cloudTrialDate = pData.trialActivationDate || null;
@@ -661,7 +670,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
             toggleTheme();
           }
         }
-        setXp(pData.xp || 0);
+        setXpTracked(pData.xp || 0);
 
         playPurchaseRef.current = pData.paymentProvider === 'google_play' && pData.playPurchaseToken
           ? { purchaseToken: pData.playPurchaseToken, productIdentifier: pData.playProductId || (pData.premiumPlanTier === 'yearly' ? 'yearly_premium' : 'monthly_premium') }
@@ -796,69 +805,30 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     };
   }, [selectedMonth, selectedYear, activeUid, safeUserId, user]);
 
+  // Heatmap: every month is read once (and again after a reset); the month on screen comes live from state
   useEffect(() => {
     if (!user) return;
-
-    if (isGuest) {
-      const heatmapMap = {};
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key && key.startsWith('guest_planner_data_')) {
-          try {
-            const data = JSON.parse(localStorage.getItem(key));
-            const progressObj = data.progress || {};
-            Object.keys(progressObj).forEach(k => {
-              if (progressObj[k]) {
-                const parts = k.split('-');
-                if (parts.length >= 4) {
-                  const y = parts[0];
-                  const m = String(Number(parts[1]) + 1).padStart(2, '0');
-                  const d = String(parts[parts.length - 1]).padStart(2, '0');
-                  const dateStr = `${y}-${m}-${d}`;
-                  heatmapMap[dateStr] = (heatmapMap[dateStr] || 0) + 1;
-                }
-              }
-            });
-          } catch (e) {
-            console.error("Failed to parse guest planner data for heatmap:", e);
-          }
-        }
-      }
-      setYearlyCompletionData(heatmapMap);
-      return;
-    }
-
-    const fetchYearlyData = async () => {
+    let cancelled = false;
+    (async () => {
+      const months = {};
       try {
-        const plannerDataColRef = collection(db, "users", activeUid, "planner_data");
-        const querySnapshot = await getDocs(plannerDataColRef);
-        const heatmapMap = {};
-
-        querySnapshot.forEach(docSnap => {
-          const docData = docSnap.data();
-          const progressObj = docData.progress || {};
-          Object.keys(progressObj).forEach(k => {
-            if (progressObj[k]) {
-              const parts = k.split('-');
-              if (parts.length >= 4) {
-                const y = parts[0];
-                const m = String(Number(parts[1]) + 1).padStart(2, '0');
-                const d = String(parts[parts.length - 1]).padStart(2, '0');
-                const dateStr = `${y}-${m}-${d}`;
-                heatmapMap[dateStr] = (heatmapMap[dateStr] || 0) + 1;
-              }
-            }
-          });
-        });
-
-        setYearlyCompletionData(heatmapMap);
+        if (isGuest) {
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            const mm = k && k.match(/^guest_planner_data_(\d+)_(\d+)$/);
+            if (mm) { try { months[`${mm[1]}-${mm[2]}`] = JSON.parse(localStorage.getItem(k)) || {}; } catch { /* unreadable month */ } }
+          }
+        } else {
+          const snap = await getDocs(collection(db, "users", activeUid, "planner_data"));
+          snap.forEach(d => { months[d.id] = d.data() || {}; });
+        }
       } catch (err) {
-        console.error("Failed to fetch yearly planner data for heatmap:", err);
+        console.error("Failed to load heatmap data:", err);
       }
-    };
-
-    fetchYearlyData();
-  }, [user, activeUid, isGuest, progress]);
+      if (!cancelled) setHeatmapMonths(months);
+    })();
+    return () => { cancelled = true; };
+  }, [user, activeUid, isGuest, heatmapVersion]);
 
   const handleNavigateHome = () => { setCurrentActiveView('matrix'); setIsMenuOpen(false); };
   const handleGoToPreviousMonth = () => { if (selectedMonth === 0) { setSelectedMonth(11); setSelectedYear(prev => prev - 1); } else { setSelectedMonth(prev => prev - 1); } };
@@ -961,10 +931,11 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     setDailyTasks(updatedTasksList);
 
     const diff = trackingTargetState ? 5 : -5;
-    const nextXp = Math.max(0, xp + diff);
-    setXp(nextXp);
+    const prevXp = xpRef.current;
+    const nextXp = Math.max(0, prevXp + diff);
+    setXpTracked(nextXp);
 
-    const currentLevel = calculateLevel(xp);
+    const currentLevel = calculateLevel(prevXp);
     const nextLevel = calculateLevel(nextXp);
     if (nextLevel > currentLevel) {
       setLevelUpLevel(nextLevel);
@@ -1067,10 +1038,11 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     await saveToFirebase(goals, updatedProgress, isMonthLocked, updatedNotes);
 
     const diff = targetNextState ? 10 : -10;
-    const nextXp = Math.max(0, xp + diff);
-    setXp(nextXp);
+    const prevXp = xpRef.current;
+    const nextXp = Math.max(0, prevXp + diff);
+    setXpTracked(nextXp);
 
-    const currentLevel = calculateLevel(xp);
+    const currentLevel = calculateLevel(prevXp);
     const nextLevel = calculateLevel(nextXp);
     if (nextLevel > currentLevel) {
       setLevelUpLevel(nextLevel);
@@ -1101,10 +1073,13 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
 
   const handleSaveReasonNote = async (e) => {
     e.preventDefault(); const { key } = doubleClickModal; if (!key) return;
+    const wasChecked = progress[key] === true;
     const updatedNotes = { ...reasonNotes, [key]: reasonInput.trim() }; setReasonNotes(updatedNotes);
     const updatedProgress = { ...progress, [key]: false }; setProgress(updatedProgress);
     setDoubleClickModal({ show: false, key: '', goalId: '', day: '' });
     await saveToFirebase(goals, updatedProgress, isMonthLocked, updatedNotes);
+    // A missed-day note replaces the check mark, so its 10 XP goes too
+    if (wasChecked) { try { await saveXp(Math.max(0, xpRef.current - XP_PER_CHECKIN)); } catch (err) { console.error('XP update failed:', err); } }
   };
 
   // Add Habit sheet: returns false when the habit was not added (so the sheet stays open)
@@ -1145,17 +1120,19 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   // Reset habits. scope: "month" = the month being viewed, "year" = every month of that year, "all" = every month.
   // Clears habits, check marks and missed-day notes (and unlocks those months). XP, badges, daily tasks
   // and the subscription are not touched.
-  // Each habit check-in earned 10 XP, so a reset takes back 10 XP for every check mark it removes.
-  // XP from daily tasks (5 each) is kept. Level and level badges follow from the new XP;
+  // Each habit check-in earned 10 XP, so a month or year reset takes back 10 XP for every check mark it removes
+  // (XP from daily tasks is kept). A full reset sets XP to zero. Level and level badges follow from the new XP;
   // all other badges are worked out from the month data, so they update on their own.
   const XP_PER_CHECKIN = 10;
   const countChecks = (prog) => Object.values(prog || {}).filter(v => v === true).length;
-  const takeBackHabitXp = async (removedChecks) => {
-    if (!removedChecks) return;
-    const nextXp = Math.max(0, xp - removedChecks * XP_PER_CHECKIN);
-    setXp(nextXp);
+  const saveXp = async (nextXp) => {
+    setXpTracked(nextXp);
     if (isGuest) saveGuestProfile({ xp: nextXp });
     else await updateDoc(userProfileRef, { xp: nextXp });
+  };
+  const takeBackHabitXp = async (removedChecks) => {
+    if (!removedChecks) return;
+    await saveXp(Math.max(0, xpRef.current - removedChecks * XP_PER_CHECKIN));
   };
 
   const handleResetHabits = async (scope = 'month') => {
@@ -1165,6 +1142,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       setGoals([]); setProgress({}); setReasonNotes({});
       await saveToFirebase([], {}, isMonthLocked, {});
       try { await takeBackHabitXp(removed); } catch (err) { console.error('XP update after reset failed:', err); }
+      setHeatmapVersion(v => v + 1);
       return;
     }
     const inScope = (y) => scope === 'all' || y === selectedYear;
@@ -1203,7 +1181,10 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         if (scope === 'all') await updateDoc(userProfileRef, { lastConfiguredGoals: [] });
       }
       setGoals([]); setProgress({}); setReasonNotes({}); setIsMonthLocked(false);
-      await takeBackHabitXp(removed);
+      setHeatmapVersion(v => v + 1);
+      // A full reset starts from scratch: XP and level go back to zero
+      if (scope === 'all') await saveXp(0);
+      else await takeBackHabitXp(removed);
     } catch (err) {
       console.error('Reset habits failed:', err);
       showAlert('Could not finish the reset. Check your connection and try again.', 'Reset failed', 'error');
@@ -1234,13 +1215,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     await saveToFirebase(goals, progress, false);
   };
 
-  const handleDrop = async (e, dropIndex) => {
-    e.preventDefault(); if (draggedGoalIndex === null || draggedGoalIndex === dropIndex || isMonthLocked) return;
-    const reorderedGoals = [...goals]; const [draggedItem] = reorderedGoals.splice(draggedGoalIndex, 1); reorderedGoals.splice(dropIndex, 0, draggedItem);
-    setGoals(reorderedGoals); setDraggedGoalIndex(null); await saveToFirebase(reorderedGoals, progress);
-  };
-  const handleDragStart = (e, index) => { if (isMonthLocked) return; setDraggedGoalIndex(index); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", index); };
-  const handleDragOver = (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; };
 
   const propagateGoalsToFutureMonths = async (updatedGoals) => {
     
@@ -1894,6 +1868,20 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   };
 
   const safeGoals = (goals || []).filter(g => g && g.id);
+
+  // Press and drag a habit to move it up or down. Free plan: only the 4 unlocked habits, among themselves.
+  const habitReorder = useHabitReorder({
+    count: safeGoals.length,
+    canDrag: (i) => !isMonthLocked && editingId === null && (isPremium || i < 4),
+    maxIndex: () => (isPremium ? safeGoals.length - 1 : Math.min(3, safeGoals.length - 1)),
+    onCommit: (from, to) => {
+      const list = [...safeGoals];
+      const [moved] = list.splice(from, 1);
+      list.splice(to, 0, moved);
+      setGoals(list);
+      saveToFirebase(list, progress);
+    },
+  });
   const weeksWithFiveDayStreak = new Set();
   const goalStreaks = {};
 
@@ -1926,6 +1914,8 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
 
     weeksData.push({
       weekNumber: wNum,
+      startDay,
+      endDay,
       daysInThisWeek,
       weekPct: totalWkTarget === 0 ? 0 : Math.round((totalWkCompleted / totalWkTarget) * 100),
       weekCompleted: Math.round(totalWkCompleted),
@@ -1966,9 +1956,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     (renderNowMs - parsedTrialDateForUser.getTime() < 3 * 24 * 60 * 60 * 1000) && 
     (!subscriptionDetails.status || (subscriptionDetails.status !== 'active' && subscriptionDetails.status !== 'authenticated'));
   const completionPercentage = totalMonthTarget === 0 ? 0 : Math.round((totalMonthCompleted / totalMonthTarget) * 100);
-  const chartRemainingColor = isDarkMode ? '#1e293b' : '#f1f5f9';
-  const concentricRingBgColor = isDarkMode ? '#111e36' : '#f8fafc';
-  const completionData = [{ name: 'Completed', value: totalMonthCompleted, fill: '#207585' }, { name: 'Remaining', value: Math.max(0, totalMonthTarget - totalMonthCompleted), fill: chartRemainingColor }];
+  const concentricRingBgColor = isDarkMode ? '#1e293b' : '#eef2f7';
 
   let statusText = "Needs Improvement"; let statusClass = "status-text-needs-work";
   if (completionPercentage >= 90) { statusText = "Excellent"; statusClass = "status-text-excellent"; }
@@ -1987,7 +1975,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         goalMonthChecked++;
       }
     }
-    return { name: goal.name, checked: goalMonthChecked, target: goalMonthTarget, value: Math.min(goalMonthTarget === 0 ? 0 : Math.round((goalMonthChecked / goalMonthTarget) * 100), 100), fill: GOAL_COLORS[index % GOAL_COLORS.length] };
+    return { id: goal.id, name: goal.name, checked: goalMonthChecked, target: goalMonthTarget, value: Math.min(goalMonthTarget === 0 ? 0 : Math.round((goalMonthChecked / goalMonthTarget) * 100), 100), fill: GOAL_COLORS[index % GOAL_COLORS.length] };
   }).reverse();
 
   const currentDayCutoff = (selectedYear === today.getFullYear() && selectedMonth === today.getMonth()) ? today.getDate() : ((selectedYear < today.getFullYear() || (selectedYear === today.getFullYear() && selectedMonth < today.getMonth())) ? daysInMonth : 0);
@@ -2005,11 +1993,34 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   });
 
   const currentProgressPercentage = totalCurrentTarget === 0 ? 0 : Math.round((totalCurrentCompleted / totalCurrentTarget) * 100);
-  const currentCompletionData = [{ name: 'Completed', value: totalCurrentCompleted, fill: '#f48c24' }, { name: 'Remaining', value: Math.max(0, totalCurrentTarget - totalCurrentCompleted), fill: chartRemainingColor }];
   let currentStatusText = "Action Required"; let currentStatusClass = "status-text-needs-work";
-  if (currentProgressPercentage >= 90) { currentStatusText = "Excellent Pace"; currentStatusClass = "status-text-excellent"; }
+  if (currentDayCutoff === 0 || totalCurrentTarget === 0) { currentStatusText = "Not Started"; currentStatusClass = "status-text-neutral"; }
+  else if (currentProgressPercentage >= 90) { currentStatusText = "Excellent Pace"; currentStatusClass = "status-text-excellent"; }
   else if (currentProgressPercentage >= 75) { currentStatusText = "On Track"; currentStatusClass = "status-text-good"; }
   else if (currentProgressPercentage >= 50) { currentStatusText = "Behind Target"; currentStatusClass = "status-text-fair"; }
+
+  const buildHeatmapData = () => {
+    const months = { ...heatmapMonths, [`${selectedYear}-${selectedMonth}`]: { goals, progress } };
+    const out = {};
+    Object.entries(months).forEach(([id, m]) => {
+      const [y, mo] = String(id).split('-').map(Number);
+      if (!Number.isFinite(y) || !Number.isFinite(mo)) return;
+      const ids = new Set((m.goals || []).filter(g => g && g.id).map(g => g.id));
+      if (!ids.size) return;
+      const prefix = `${y}-${mo}-`;
+      Object.keys(m.progress || {}).forEach(k => {
+        if (m.progress[k] !== true || !k.startsWith(prefix)) return;
+        const rest = k.slice(prefix.length);
+        const cut = rest.lastIndexOf('-');
+        const day = Number(rest.slice(cut + 1));
+        if (!ids.has(rest.slice(0, cut)) || !day) return;
+        const key = `${y}-${String(mo + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        const e = out[key] || (out[key] = { done: 0, total: ids.size });
+        e.done++;
+      });
+    });
+    return out;
+  };
 
   const todaysChecklistTasks = dailyTasks.filter(t => !t.isCompleted);
   // Newest first; only tasks completed in the last 7 days (the JSX reverses, so sort oldest→newest here)
@@ -2035,7 +2046,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   const lifetimeUpgradeLabel = !lifetimeOffer?.canUpgrade ? null
     : isNativeApp ? (lifetimePlayPrices[lifetimeOffer.upgradeSku] || '…') : `₹${lifetimeOffer.upgradeInr}`;
   const lifetimeWasLabel = showInrLaunchOffer && lifetimeOffer?.wasInr ? `₹${lifetimeOffer.wasInr}` : null;
-  const lifetimeFlag = lifetimeOffer?.foundingOpen ? `Founding offer · ${lifetimeOffer.foundingLeft} left` : 'Pay once';
+  const lifetimeFlag = lifetimeOffer?.foundingOpen ? `Early bird · ${lifetimeOffer.foundingLeft} left` : 'Pay once';
 
   // ---- Achievement badges (computed from the selected month + profile stats) ----
   const dailyFrequencyGoals = safeGoals.filter(g => g.frequencyType === 'daily');
@@ -2589,7 +2600,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                       {[
                         { id: 'monthly', name: 'Monthly', price: priceMonthlyLabel, per: '/ month', save: showInrLaunchOffer ? 'Save 75%' : null },
                         { id: 'yearly', name: 'Yearly', price: priceYearlyLabel, per: '/ year', save: showInrLaunchOffer ? 'Save 83%' : null, flag: 'Best value' },
-                        ...(lifetimePriceLabel ? [{ id: 'lifetime', name: 'Lifetime', price: lifetimePriceLabel, per: 'once', save: 'Premium forever', flag: lifetimeOffer?.foundingOpen ? 'Founding' : null }] : []),
+                        ...(lifetimePriceLabel ? [{ id: 'lifetime', name: 'Lifetime', price: lifetimePriceLabel, per: 'once', save: 'Premium forever', flag: lifetimeOffer?.foundingOpen ? 'Early bird' : null }] : []),
                       ].map(p => (
                         <button key={p.id} type="button" role="radio" aria-checked={selectedBillingPeriod === p.id}
                           className={`sub-plan-option ${selectedBillingPeriod === p.id ? 'is-selected' : ''}`}
@@ -2625,8 +2636,8 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                         <dd>{subscriptionDetails.planTier === 'lifetime' ? 'Premium Lifetime' : subscriptionDetails.planTier === 'monthly' ? 'Premium Monthly' : subscriptionDetails.planTier === 'yearly' ? 'Premium Yearly' : 'Premium'}</dd>
                       </div>
                       <div className="sub-row">
-                        <dt>Started</dt>
-                        <dd>{formatSubscriptionDate(subscriptionDetails.activationDate)}</dd>
+                        <dt>{subscriptionDetails.planTier === 'lifetime' ? 'Purchased' : 'Started'}</dt>
+                        <dd>{formatSubscriptionDate(subscriptionDetails.planTier === 'lifetime' ? (subscriptionDetails.lifetimePurchasedAt || subscriptionDetails.activationDate) : subscriptionDetails.activationDate)}</dd>
                       </div>
                       <div className="sub-row">
                         <dt>{subscriptionDetails.planTier === 'lifetime' ? 'Renews' : subscriptionDetails.cancelAtCycleEnd ? 'Premium until' : 'Next renewal'}</dt>
@@ -2634,7 +2645,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                       </div>
                       <div className="sub-row">
                         <dt>Billed through</dt>
-                        <dd>{subscriptionDetails.paymentProvider === 'google_play' ? 'Google Play' : 'Razorpay'}</dd>
+                        <dd>{subscriptionDetails.paymentProvider === 'google_play' ? 'Google Play' : 'Razorpay'}{subscriptionDetails.planTier === 'lifetime' ? ' · one-time payment' : ''}</dd>
                       </div>
                       <div className="sub-row">
                         <dt>{subscriptionDetails.paymentProvider === 'google_play' || subscriptionDetails.planTier === 'lifetime' ? 'Order ID' : 'Subscription ID'}</dt>
@@ -2674,7 +2685,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                   {subscriptionDetails.planTier === 'yearly' && lifetimeUpgradeLabel && (
                     <section className="sub-card sub-upsell">
                       <div className="sub-upsell-body">
-                        <span className="sub-upsell-tag">Founding offer</span>
+                        <span className="sub-upsell-tag">Early bird</span>
                         <h4>Go Lifetime for {lifetimeUpgradeLabel}</h4>
                         <p>Pay once and keep Premium forever. We stop your Yearly renewal for you, so you are never charged again.</p>
                       </div>
@@ -3051,17 +3062,13 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                     })}</tr>
                   </thead>
                   <tbody>
-                    {safeGoals.map((goal, index) => {
+                    {habitReorder.arrange(safeGoals).map(([goal, index]) => {
                       const isLimitLocked = !isPremium && index >= 4;
                       return (
                         <tr
                           key={goal.id}
-                          draggable={!isMonthLocked && !isLimitLocked && editingId !== goal.id}
-                          onDragStart={(e) => handleDragStart(e, index)}
-                          onDragOver={(e) => handleDragOver(e, index)}
-                          onDrop={(e) => handleDrop(e, index)}
-                          onDragEnd={handleDrop}
-                          style={draggedGoalIndex === index ? { opacity: 0.5, backgroundColor: isDarkMode ? '#1e293b' : '#f1f5f9' } : { transition: 'background-color 0.2s' }}
+                          {...habitReorder.rowProps(index)}
+                          className={`habit-reorder-row ${habitReorder.draggingIndex === index ? 'is-dragging' : ''}`}
                         >
                           <td className="sticky-goal-cell">
                             {editingId === goal.id && !isMonthLocked ? (
@@ -3103,8 +3110,8 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                               </div>
                             ) : (
                               <div className="goal-view-row" style={{ display: 'flex', alignItems: 'center' }}>
-                                {!isMonthLocked && !isLimitLocked && (
-                                  <span className="goal-drag-handle" style={{ cursor: 'grab', marginRight: '8px', opacity: 0.4, fontSize: '14px' }}>⋮⋮</span>
+                                {!isMonthLocked && !isLimitLocked && safeGoals.length > 1 && (
+                                  <span className="goal-drag-handle" {...habitReorder.handleProps(index)} title="Drag to move" aria-label={`Drag to move ${goal.name}`}>{GRIP_ICON}</span>
                                 )}
                                 <div style={{ flex: 1, minWidth: 0 }}>
                                   <div className="goal-meta-wrapper">
@@ -3203,7 +3210,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                 </div>
 
                 <div className="mobile-vertical-list-container">
-                  {safeGoals.map((goal, index) => {
+                  {habitReorder.arrange(safeGoals).map(([goal, index]) => {
                     const isLimitLocked = !isPremium && index >= 4;
                     const cellKey = `${selectedYear}-${selectedMonth}-${goal.id}-${activeMobileDay}`;
                     const isChecked = progress[cellKey] || false;
@@ -3215,7 +3222,10 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                     const isMobileDayFuture = isFutureDay(activeMobileDay);
 
                     return (
-                      <div className={`mobile-list-card-row ${isChecked ? 'mobile-row-completed' : ''} ${customReason ? 'mobile-row-has-reason' : ''} ${isLimitLocked ? 'mobile-row-limit-locked' : ''}`} key={`mobile-list-item-${goal.id}`}>
+                      <div {...habitReorder.rowProps(index)} className={`mobile-list-card-row habit-reorder-row ${habitReorder.draggingIndex === index ? 'is-dragging' : ''} ${isChecked ? 'mobile-row-completed' : ''} ${customReason ? 'mobile-row-has-reason' : ''} ${isLimitLocked ? 'mobile-row-limit-locked' : ''}`} key={`mobile-list-item-${goal.id}`}>
+                        {!isMonthLocked && !isLimitLocked && editingId !== goal.id && safeGoals.length > 1 && (
+                          <span className="goal-drag-handle is-mobile" {...habitReorder.handleProps(index)} aria-label={`Drag to move ${goal.name}`}>{GRIP_ICON}</span>
+                        )}
                         <div className="mobile-list-left-details">
                           {editingId === goal.id && !isMonthLocked ? (
                             <div className="inline-edit-container" style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '100%' }}>
@@ -3440,199 +3450,207 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
               </button>
             </div>
           ) : (
-            <div className="charts-grid-layout">
-              <div className="analysis-card split-completion-card full-width-card">
-                <div className="completion-left"><h3 className="card-title">Current Progress (Up to Date)</h3><p className="card-subtitle">{selectedYear === today.getFullYear() && selectedMonth === today.getMonth() ? `Prorated habit execution pace from Day 1 through Day ${currentDayCutoff}` : `Historical completion performance log data snapshot parameters`}</p><div className="percentage-chart-box"><ResponsiveContainer width="100%" height={200}><PieChart><Pie data={currentCompletionData} innerRadius={70} outerRadius={90} startAngle={90} endAngle={-270} dataKey="value" stroke="none" cornerRadius={10}>{currentCompletionData.map((entry, index) => <Cell fill={entry.fill} key={`cell-${index}`} />)}</Pie><Tooltip formatter={(val) => [`${Math.round(val)} units`]} /></PieChart></ResponsiveContainer><div className="center-percentage-label"><span className="big-pct">{currentProgressPercentage}%</span></div></div></div>
-                <div className="completion-right"><h4 className="results-title">Pace Analysis</h4><div className="big-result-display"><span className={`dynamic-status-text ${currentStatusClass}`}>{currentStatusText}</span></div><div className="rubric-small-text" style={{ textAlign: 'center', width: '100%', maxWidth: 'none' }}><p style={{ justifyContent: 'center', gap: '8px', fontSize: '14px' }}><span>Target: <strong>{totalCurrentTarget}</strong></span> | <span>Achieved: <strong>{totalCurrentCompleted}</strong></span></p></div></div>
-              </div>
-              <div className="analysis-card full-width-card">
-                <h3 className="card-title">Weekly Progress</h3><p className="card-subtitle">Breakdown of completion rates week by week relative to goals</p>
-                <div className="weekly-donuts-container">
-                  {weeksData.map((week) => {
-                    const ringColor = ['#2563eb', '#16a34a', '#d97706', '#e11d48', '#7c3aed'][(week.weekNumber - 1) % 5];
-                    return (
-                      <div className="weekly-donut-item" key={`donut-week-${week.weekNumber}`}>
-                        <h4 className="weekly-donut-title">Week {week.weekNumber} {weeksWithFiveDayStreak.has(week.weekNumber) && '🔥'}</h4>
-                        <div className="weekly-donut-chart-box">
-                          <ResponsiveContainer width="100%" height="100%">
-                            <PieChart margin={{ top: 5, right: 5, bottom: 5, left: 5 }}>
-                              <Pie
-                                data={[{ name: 'Completed', value: week.weekCompleted, fill: '#207585' }, { name: 'Remaining', value: Math.max(0, week.weekTotal - week.weekCompleted), fill: chartRemainingColor }]}
-                                innerRadius={36}
-                                outerRadius={46}
-                                startAngle={90}
-                                endAngle={-270}
-                                dataKey="value"
-                                stroke="none"
-                                cornerRadius={6}
-                              >
-                                <Cell fill={ringColor} />
-                                <Cell fill={chartRemainingColor} />
-                              </Pie>
-                              <Tooltip />
-                            </PieChart>
-                          </ResponsiveContainer>
-                          <div className="donut-center-label"><span style={{ color: ringColor }}>{week.weekPct}%</span></div>
+            <div className="charts-grid-layout gd">
+              {(() => {
+                const isThisMonth = selectedYear === today.getFullYear() && selectedMonth === today.getMonth();
+                const monthShort = new Date(selectedYear, selectedMonth, 1).toLocaleDateString(undefined, { month: 'short' });
+                const isPhone = windowWidth <= 480;
+                const paceSubtitle = currentDayCutoff === 0
+                  ? 'This month has not started yet.'
+                  : isThisMonth
+                    ? `Day 1 to ${currentDayCutoff}: how you are doing against your target so far`
+                    : 'Your final pace for this month';
+                const tiers = [
+                  { min: 90, label: 'Excellent', range: '90% and above' },
+                  { min: 75, label: 'Good', range: '75% to 89%' },
+                  { min: 50, label: 'Average', range: '50% to 74%' },
+                  { min: 0, label: 'Needs Improvement', range: 'Below 50%' },
+                ];
+                const activeTier = tiers.find(t => completionPercentage >= t.min);
+                const ringSize = isPhone ? 250 : 280;
+                const pickedRing = radialData.find(r => r.id === pickedRingId) || null;
+                const ringChartData = radialData.map(r => ({ ...r, fill: !pickedRing || r.id === pickedRing.id ? r.fill : `${r.fill}40` }));
+                const chartIds = { rings: 'rings', heatmap: 'heatmap', line: 'trend' };
+                const VIEW_TEXT = {
+                  rings: ['Habit Rings', 'Each ring is one habit. A full ring means this month\'s target is met.'],
+                  heatmap: ['Yearly Heatmap', 'Every day you checked in over the last 12 months'],
+                  line: ['Daily Trend', 'How many habits you completed each day this month'],
+                };
+
+                // Trend data: days that haven't happened yet stay empty instead of showing 0
+                const trendData = daysArray.map(day => {
+                  let n = 0;
+                  safeGoals.forEach(goal => { if (progress[`${selectedYear}-${selectedMonth}-${goal.id}-${day}`]) n++; });
+                  return { day, Completions: day <= currentDayCutoff ? n : null };
+                });
+                const pastDays = trendData.filter(d => d.Completions !== null);
+                const trendAvg = pastDays.length ? (pastDays.reduce((a, d) => a + d.Completions, 0) / pastDays.length) : 0;
+                const trendBest = pastDays.reduce((b, d) => (b === null || d.Completions > b.Completions ? d : b), null);
+                const trendPoint = trendIdx !== null ? trendData[trendIdx] : null;
+                const trendTicks = [1, 5, 10, 15, 20, 25, daysInMonth].filter((d, i, arr) => d <= daysInMonth && arr.indexOf(d) === i);
+                const pickTrend = (state) => {
+                  const i = Number(state?.activeTooltipIndex);
+                  if (Number.isInteger(i) && i >= 0 && i < trendData.length) setTrendIdx(i);
+                };
+
+                return (
+                  <>
+                    <div className="analysis-card split-completion-card full-width-card">
+                      <div className="completion-left">
+                        <h3 className="card-title">Current Progress</h3>
+                        <p className="card-subtitle">{paceSubtitle}</p>
+                        <div className="gd-ring-box">
+                          <ProgressRing pct={currentProgressPercentage} size={isPhone ? 170 : 190} stroke={isPhone ? 16 : 18} color="#f48c24" label={`Current progress ${currentProgressPercentage}%`}>
+                            <span className="big-pct">{currentProgressPercentage}%</span>
+                          </ProgressRing>
                         </div>
-                        <span className="weekly-donut-subtext">{week.weekCompleted} / {week.weekTotal} Targets</span>
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
-              <div className="analysis-card split-completion-card full-width-card">
-                <div className="completion-left"><h3 className="card-title">Overall Completion</h3><p className="card-subtitle">Total month progress against target</p><div className="percentage-chart-box"><ResponsiveContainer width="100%" height={200}><PieChart><Pie data={completionData} innerRadius={70} outerRadius={90} startAngle={90} endAngle={-270} dataKey="value" stroke="none" cornerRadius={10}>{completionData.map((entry, index) => <Cell fill={entry.fill} key={`cell-${index}`} />)}</Pie><Tooltip formatter={(val) => [`${Math.round(val)} units`]} /></PieChart></ResponsiveContainer><div className="center-percentage-label"><div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '2px' }}>{completionPercentage >= 90 && <span className="trophy-cup-chart-icon" style={{ fontSize: '32px' }}>🏆</span>}<span className="big-pct">{completionPercentage}%</span></div></div></div></div>
-                <div className="completion-right"><h4 className="results-title">Overall Result</h4><div className="big-result-display"><span className={`dynamic-status-text ${statusClass}`}>{statusText}</span></div><div className="rubric-small-text"><p><span>90% & Above:</span> <span>Excellent</span></p><p><span>75% - 89%:</span> <span>Good</span></p><p><span>50% - 74%:</span> <span>Average</span></p><p><span>Below 50%:</span> <span>Needs Improvement</span></p></div></div>
-              </div>
-              <div className="analysis-card large-card full-width-card" style={{ display: 'flex', flexDirection: 'column' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', borderBottom: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`, paddingBottom: '12px', marginBottom: '16px' }}>
-                  <div style={{ textAlign: 'left' }}>
-                    <h3 className="card-title" style={{ margin: 0 }}>
-                      {dashboardVisualView === 'rings' && 'Overall Monthly Progress'}
-                      {dashboardVisualView === 'heatmap' && 'Yearly Habits Heatmap'}
-                      {dashboardVisualView === 'line' && 'Daily Habit Growth Trend'}
-                    </h3>
-                    <p className="card-subtitle" style={{ margin: '4px 0 0 0' }}>
-                      {dashboardVisualView === 'rings' && 'Habit consistency (Full ring = 100% target met)'}
-                      {dashboardVisualView === 'heatmap' && 'GitHub-style 12-month contributions calendar grid'}
-                      {dashboardVisualView === 'line' && 'Habit completion timeline metrics for selected month'}
-                    </p>
-                  </div>
-
-                  <div style={{ display: 'inline-flex', gap: '6px', backgroundColor: isDarkMode ? '#0f172a' : '#f1f5f9', padding: '4px', borderRadius: '8px' }}>
-                    <button
-                      type="button"
-                      onClick={() => setDashboardVisualView('rings')}
-                      style={{ border: 'none', padding: '6px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: '12px', fontWeight: '700', backgroundColor: dashboardVisualView === 'rings' ? (isDarkMode ? '#207585' : '#ffffff') : 'transparent', color: dashboardVisualView === 'rings' ? '#ffffff' : '#64748b', transition: 'all 0.2s' }}
-                    >
-                      📊 Rings
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDashboardVisualView('heatmap')}
-                      style={{ border: 'none', padding: '6px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: '12px', fontWeight: '700', backgroundColor: dashboardVisualView === 'heatmap' ? (isDarkMode ? '#207585' : '#ffffff') : 'transparent', color: dashboardVisualView === 'heatmap' ? '#ffffff' : '#64748b', transition: 'all 0.2s' }}
-                    >
-                      📅 Heatmap
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDashboardVisualView('line')}
-                      style={{ border: 'none', padding: '6px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: '12px', fontWeight: '700', backgroundColor: dashboardVisualView === 'line' ? (isDarkMode ? '#207585' : '#ffffff') : 'transparent', color: dashboardVisualView === 'line' ? '#ffffff' : '#64748b', transition: 'all 0.2s' }}
-                    >
-                      📈 Trend
-                    </button>
-                  </div>
-                </div>
-
-                {dashboardVisualView === 'rings' && (
-                  <div className="concentric-rings-layout">
-                    <div className="rings-visual-area" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '280px', position: 'relative', width: '100%', minWidth: '280px' }}>
-                      <RadialBarChart width={280} height={280} cx={140} cy={140} innerRadius={safeGoals.length > 8 ? "10%" : "25%"} outerRadius="100%" barSize={Math.max(4, Math.min(18, Math.round(18 - (safeGoals.length - 5) * 1.2)))} data={radialData} startAngle={90} endAngle={-270}>
-                        <PolarAngleAxis type="number" domain={[0, 100]} angleAxisId={0} tick={false} />
-                        <RadialBar 
-                          minAngle={15} 
-                          background={{ fill: concentricRingBgColor }} 
-                          clockWise 
-                          dataKey="value" 
-                          cornerRadius={10} 
-                        />
-                        <Tooltip 
-                          shared={false} 
-                          content={({ active, payload }) => {
-                            if (active && payload && payload.length) {
-                              const data = payload[0].payload;
-                              return (
-                                <div style={{
-                                  backgroundColor: isDarkMode ? '#111e36' : '#ffffff',
-                                  border: `1px solid ${isDarkMode ? '#1e293b' : '#cbd5e1'}`,
-                                  padding: '8px 12px',
-                                  borderRadius: '8px',
-                                  boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)',
-                                  color: isDarkMode ? '#f8fafc' : '#0f172a',
-                                  fontSize: '13px',
-                                  fontFamily: 'Inter, sans-serif'
-                                }}>
-                                  <div style={{ fontWeight: '700', marginBottom: '4px', color: payload[0].color || (isDarkMode ? '#f8fafc' : '#0f172a') }}>
-                                    {data.name}
-                                  </div>
-                                  <div style={{ fontSize: '12px', opacity: 0.9 }}>
-                                    {data.checked} / {data.target} Days Target completed ({data.value}%)
-                                  </div>
-                                </div>
-                              );
-                            }
-                            return null;
-                          }}
-                        />
-                      </RadialBarChart>
+                      <div className="completion-right">
+                        <h4 className="results-title">Pace Analysis</h4>
+                        <div className="big-result-display"><span className={`dynamic-status-text ${currentStatusClass}`}>{currentStatusText}</span></div>
+                        <div className="gd-stats">
+                          <div><span>Target so far</span><strong>{totalCurrentTarget}</strong></div>
+                          <div><span>Completed</span><strong>{totalCurrentCompleted}</strong></div>
+                        </div>
+                      </div>
                     </div>
-                    <div className="rings-side-legend">{radialData.slice().reverse().map((item, idx) => (<div className="legend-row" key={idx}><span className="legend-indicator" style={{ backgroundColor: item.fill }}></span><div className="legend-info"><span className="legend-name">{item.name}</span><span className="legend-count">{item.checked}/{item.target} Days Target</span></div></div>))}</div>
-                  </div>
-                )}
 
-                {dashboardVisualView === 'heatmap' && (
-                  <HeatmapCalendar data={yearlyCompletionData} isDarkMode={isDarkMode} />
-                )}
-
-                {dashboardVisualView === 'line' && (() => {
-                  const lineChartData = daysArray.map(day => {
-                    let completedCount = 0;
-                    safeGoals.forEach(goal => {
-                      const key = `${selectedYear}-${selectedMonth}-${goal.id}-${day}`;
-                      if (progress[key]) {
-                        completedCount++;
-                      }
-                    });
-                    return {
-                      day: day,
-                      Completions: completedCount
-                    };
-                  });
-
-                  return (
-                    <div style={{ width: '100%', height: 280, marginTop: '8px' }}>
-                      <ResponsiveContainer width="100%" height="100%">
-                        <LineChart
-                          data={lineChartData}
-                          margin={{ top: 20, right: 30, left: 0, bottom: 0 }}
-                        >
-                          <CartesianGrid strokeDasharray="3 3" stroke={isDarkMode ? '#1e293b' : '#e2e8f0'} />
-                          <XAxis 
-                            dataKey="day" 
-                            stroke={isDarkMode ? '#94a3b8' : '#64748b'} 
-                            fontSize={11}
-                            tickLine={false}
-                          />
-                          <YAxis 
-                            stroke={isDarkMode ? '#94a3b8' : '#64748b'} 
-                            fontSize={11}
-                            allowDecimals={false}
-                            tickLine={false}
-                            domain={[0, Math.max(1, safeGoals.length)]}
-                          />
-                          <Tooltip 
-                            contentStyle={{ 
-                              backgroundColor: isDarkMode ? '#111e36' : '#ffffff', 
-                              borderColor: isDarkMode ? '#1e293b' : '#cbd5e1',
-                              borderRadius: '8px',
-                              color: isDarkMode ? '#f8fafc' : '#0f172a'
-                            }} 
-                            formatter={(value) => [`${value} completions`, 'Checked Habits']}
-                          />
-                          <Line 
-                            type="monotone" 
-                            dataKey="Completions" 
-                            stroke="#207585" 
-                            strokeWidth={3} 
-                            activeDot={{ r: 6 }} 
-                            dot={{ r: 4, stroke: '#207585', strokeWidth: 2, fill: isDarkMode ? '#111e36' : '#ffffff' }}
-                          />
-                        </LineChart>
-                      </ResponsiveContainer>
+                    <div className="analysis-card full-width-card">
+                      <h3 className="card-title">Weekly Progress</h3>
+                      <p className="card-subtitle">How much of each week's target you completed</p>
+                      <div className="gd-weeks" style={{ '--gd-weeks': weeksData.length }}>
+                        {weeksData.map((week) => {
+                          const ringColor = ['#2563eb', '#16a34a', '#d97706', '#e11d48', '#7c3aed'][(week.weekNumber - 1) % 5];
+                          const isUpcoming = week.startDay > currentDayCutoff;
+                          const isCurrent = isThisMonth && currentDayCutoff >= week.startDay && currentDayCutoff <= week.endDay;
+                          return (
+                            <div className={`gd-week ${isCurrent ? 'is-current' : ''} ${isUpcoming ? 'is-upcoming' : ''}`} key={`week-${week.weekNumber}`}>
+                              <span className="gd-week-name">{isPhone ? `W${week.weekNumber}` : `Week ${week.weekNumber}`}{weeksWithFiveDayStreak.has(week.weekNumber) && <span className="gd-week-fire" title="5-day streak">🔥</span>}</span>
+                              <span className="gd-week-dates">{week.startDay}–{week.endDay}{isPhone ? '' : ` ${monthShort}`}</span>
+                              <ProgressRing pct={isUpcoming ? 0 : week.weekPct} size={isPhone ? 54 : 104} stroke={isPhone ? 6 : 10} color={ringColor}
+                                label={isUpcoming ? `Week ${week.weekNumber}: upcoming` : `Week ${week.weekNumber}: ${week.weekPct}%`}>
+                                <span className="gd-week-pct" style={isUpcoming ? undefined : { color: ringColor }}>{isUpcoming ? '–' : `${week.weekPct}%`}</span>
+                              </ProgressRing>
+                              <span className="gd-week-sub">{isUpcoming ? 'Upcoming' : `${week.weekCompleted}/${week.weekTotal}`}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
-                  );
-                })()}
-              </div>
+
+                    <div className="analysis-card split-completion-card full-width-card">
+                      <div className="completion-left">
+                        <h3 className="card-title">Overall Completion</h3>
+                        <p className="card-subtitle">This month's progress against the full-month target</p>
+                        <div className="gd-ring-box">
+                          <ProgressRing pct={completionPercentage} size={isPhone ? 170 : 190} stroke={isPhone ? 16 : 18} color="#207585" label={`Overall completion ${completionPercentage}%`}>
+                            {completionPercentage >= 90 && <span className="gd-trophy" aria-hidden="true">🏆</span>}
+                            <span className="big-pct">{completionPercentage}%</span>
+                          </ProgressRing>
+                        </div>
+                      </div>
+                      <div className="completion-right">
+                        <h4 className="results-title">Overall Result</h4>
+                        <div className="big-result-display"><span className={`dynamic-status-text ${statusClass}`}>{statusText}</span></div>
+                        <ul className="gd-tiers">
+                          {tiers.map(t => (
+                            <li key={t.label} className={t === activeTier ? 'is-active' : ''}><span>{t.range}</span><strong>{t.label}</strong></li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+
+                    <div className="analysis-card large-card full-width-card gd-viz">
+                      <div className="gd-viz-head">
+                        <div className="gd-viz-title">
+                          <h3 className="card-title">{VIEW_TEXT[dashboardVisualView][0]}</h3>
+                          <p className="card-subtitle">{VIEW_TEXT[dashboardVisualView][1]}</p>
+                        </div>
+                        <div className="gd-tabs" role="tablist" aria-label="Chart type">
+                          {[['rings', 'Rings'], ['heatmap', 'Heatmap'], ['line', 'Trend']].map(([id, label]) => (
+                            <button key={id} type="button" role="tab" aria-selected={dashboardVisualView === id}
+                              className={`gd-tab ${dashboardVisualView === id ? 'is-active' : ''}`} onClick={() => setDashboardVisualView(id)}>
+                              {VIZ_ICONS[chartIds[id]]}<span>{label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {dashboardVisualView === 'rings' && (safeGoals.length === 0 ? (
+                        <p className="gd-empty">Add a habit to see your rings.</p>
+                      ) : (
+                        <>
+                          <div className="concentric-rings-layout gd-rings">
+                            <div className="rings-visual-area gd-rings-area" style={{ width: ringSize, height: ringSize }}>
+                              <RadialBarChart width={ringSize} height={ringSize} cx={ringSize / 2} cy={ringSize / 2}
+                                innerRadius={safeGoals.length > 8 ? '14%' : '24%'} outerRadius="100%"
+                                barSize={Math.max(5, Math.min(18, Math.round(18 - (safeGoals.length - 5) * 1.2)))}
+                                data={ringChartData} startAngle={90} endAngle={-270} accessibilityLayer={false}>
+                                <PolarAngleAxis type="number" domain={[0, 100]} angleAxisId={0} tick={false} />
+                                <RadialBar background={{ fill: concentricRingBgColor }} dataKey="value" cornerRadius={10} isAnimationActive={false}
+                                  onClick={(d) => { const id = d?.payload?.id ?? d?.id; if (id) setPickedRingId(prev => (prev === id ? null : id)); }} />
+                              </RadialBarChart>
+                            </div>
+                            <div className="rings-side-legend">
+                              {radialData.slice().reverse().map((item) => (
+                                <button type="button" key={item.id} className={`legend-row ${pickedRing && pickedRing.id === item.id ? 'is-picked' : ''} ${pickedRing && pickedRing.id !== item.id ? 'is-dim' : ''}`}
+                                  aria-pressed={pickedRing?.id === item.id} onClick={() => setPickedRingId(prev => (prev === item.id ? null : item.id))}>
+                                  <span className="legend-indicator" style={{ backgroundColor: item.fill }}></span>
+                                  <span className="legend-info">
+                                    <span className="legend-name">{item.name}</span>
+                                    <span className="legend-count">{item.checked}/{item.target} days · {item.value}%</span>
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          <p className="gd-caption" aria-live="polite">
+                            {pickedRing
+                              ? <><strong>{pickedRing.name}</strong> · {pickedRing.checked} of {pickedRing.target} days done ({pickedRing.value}%)</>
+                              : 'Tap a ring or a habit to see its details.'}
+                          </p>
+                        </>
+                      ))}
+
+                      {dashboardVisualView === 'heatmap' && <HeatmapCalendar data={buildHeatmapData()} />}
+
+                      {dashboardVisualView === 'line' && (
+                        <div className="gd-trend">
+                          <p className="gd-caption gd-caption-top" aria-live="polite">
+                            {trendPoint
+                              ? (trendPoint.Completions === null
+                                ? <><strong>{monthShort} {trendPoint.day}</strong> · not here yet</>
+                                : <><strong>{monthShort} {trendPoint.day}</strong> · {trendPoint.Completions} of {safeGoals.length} habits done</>)
+                              : pastDays.length
+                                ? <>Average <strong>{trendAvg.toFixed(1)}</strong> habits a day · best day <strong>{monthShort} {trendBest.day}</strong> ({trendBest.Completions})</>
+                                : 'This month has not started yet.'}
+                          </p>
+                          <div className="gd-trend-chart">
+                            <ResponsiveContainer width="100%" height="100%">
+                              <AreaChart data={trendData} margin={{ top: 8, right: 12, left: -20, bottom: 0 }}
+                                onMouseMove={pickTrend} onClick={pickTrend} onMouseLeave={() => setTrendIdx(null)}>
+                                <defs>
+                                  <linearGradient id="gdTrendFill" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="0%" stopColor="#207585" stopOpacity={0.35} />
+                                    <stop offset="100%" stopColor="#207585" stopOpacity={0} />
+                                  </linearGradient>
+                                </defs>
+                                <CartesianGrid vertical={false} strokeDasharray="3 3" stroke={isDarkMode ? '#1e293b' : '#e2e8f0'} />
+                                <XAxis dataKey="day" ticks={trendTicks} stroke={isDarkMode ? '#94a3b8' : '#64748b'} fontSize={11} tickLine={false} axisLine={false} />
+                                <YAxis stroke={isDarkMode ? '#94a3b8' : '#64748b'} fontSize={11} allowDecimals={false} tickLine={false} axisLine={false}
+                                  domain={[0, Math.max(1, safeGoals.length)]} />
+                                <Tooltip content={() => null} cursor={{ stroke: isDarkMode ? '#475569' : '#94a3b8', strokeDasharray: '4 4' }} />
+                                <Area type="monotone" dataKey="Completions" stroke="#207585" strokeWidth={2.5} fill="url(#gdTrendFill)"
+                                  connectNulls={false} dot={false} activeDot={{ r: 5, strokeWidth: 2, stroke: isDarkMode ? '#111e36' : '#ffffff' }} isAnimationActive={false} />
+                              </AreaChart>
+                            </ResponsiveContainer>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           )}
         </>

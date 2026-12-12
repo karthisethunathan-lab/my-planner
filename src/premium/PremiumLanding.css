@@ -108,3 +108,8 @@
 .lp-done { justify-content: center; }
 .lp-done-card { text-align: center; display: grid; gap: 10px; justify-items: center; margin-top: 10vh; }
 .lp-logo { width: 64px; height: 64px; border-radius: 16px; }
+
+.lp-play-badge { display: inline-flex; margin: 6px auto 2px; border-radius: 10px; transition: transform .15s ease; }
+.lp-play-badge:hover { transform: translateY(-1px); }
+.lp-play-badge:focus-visible { outline: 3px solid var(--lp-brand); outline-offset: 3px; }
+.lp-play-badge svg { display: block; width: 200px; height: auto; }

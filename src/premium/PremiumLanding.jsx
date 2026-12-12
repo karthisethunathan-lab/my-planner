@@ -43,9 +43,41 @@ function playUrl(c) {
   return `https://play.google.com/store/apps/details?id=${PACKAGE}&referrer=${encodeURIComponent(ref)}`;
 }
 
+// Chrome copy of this page carries lp_via=inapp so its visit isn't counted twice
 function chromeIntentUrl() {
   const { host, pathname, search } = window.location;
-  return `intent://${host}${pathname}${search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(window.location.href)};end`;
+  const q = new URLSearchParams(search);
+  q.set('lp_via', 'inapp');
+  return `intent://${host}${pathname}?${q}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(window.location.href)};end`;
+}
+
+const CAME_FROM_INAPP = new URLSearchParams(window.location.search).get('lp_via') === 'inapp';
+
+// Instagram/Facebook on Android: try once to reopen the page in Chrome straight away
+function jumpToChromeOnce() {
+  try {
+    if (!IN_APP || !IS_ANDROID || sessionStorage.getItem('mp_lp_jump')) return;
+    sessionStorage.setItem('mp_lp_jump', '1');
+    setTimeout(() => { window.location.href = chromeIntentUrl(); }, 350);
+  } catch { /* the banner button stays as the fallback */ }
+}
+
+function PlayBadge({ href }) {
+  return (
+    <a className="lp-play-badge" href={href} aria-label="Get it on Google Play">
+      <svg viewBox="0 0 180 54" width="180" height="54" aria-hidden="true">
+        <rect x="0.5" y="0.5" width="179" height="53" rx="9" fill="#000" stroke="#a6a6a6" />
+        <g transform="translate(13 11.5)">
+          <path d="M1.2 0.6 L15.6 15.5 L1.2 30.4 C0.7 30 0.4 29.3 0.4 28.4 V2.6 C0.4 1.7 0.7 1 1.2 0.6 Z" fill="#00a0ff" />
+          <path d="M1.2 0.6 C1.7 0.1 2.6 0 3.6 0.6 L21 10.4 L15.6 15.5 Z" fill="#00f076" />
+          <path d="M21 10.4 L26 13.2 C27.8 14.2 27.8 16.8 26 17.8 L21 20.6 L15.6 15.5 Z" fill="#ffc900" />
+          <path d="M15.6 15.5 L21 20.6 L3.6 30.4 C2.6 31 1.7 30.9 1.2 30.4 Z" fill="#f6365a" />
+        </g>
+        <text x="50" y="21" fill="#fff" fontSize="10" fontWeight="600" letterSpacing="0.6" fontFamily="Roboto, Arial, sans-serif">GET IT ON</text>
+        <text x="49" y="41" fill="#fff" fontSize="20" fontWeight="500" fontFamily="'Product Sans', Roboto, Arial, sans-serif">Google Play</text>
+      </svg>
+    </a>
+  );
 }
 
 // Funnel counts for the admin dashboard (once per step per visit)
@@ -152,7 +184,15 @@ export default function PremiumLanding() {
 
   useEffect(() => {
     document.title = 'Monthly Planner Premium · Pay once, keep it forever';
-    track('view', campaign);
+    if (CAME_FROM_INAPP) {
+      // Already counted in the in-app browser; tidy the address bar
+      const q = new URLSearchParams(window.location.search);
+      q.delete('lp_via');
+      window.history.replaceState(null, '', `${window.location.pathname}${q.toString() ? `?${q}` : ''}`);
+    } else {
+      track('view', campaign);
+    }
+    jumpToChromeOnce();
     return onAuthStateChanged(auth, (u) => setUser(u || null));
   }, [campaign]);
 
@@ -351,7 +391,7 @@ export default function PremiumLanding() {
           {notice && <p className={`lp-notice is-${notice.tone}`} role="status">{notice.text}</p>}
           {IS_ANDROID ? (
             <>
-              <a className="lp-cta" href={playUrl(campaign)}>Get the Android app</a>
+              <PlayBadge href={playUrl(campaign)} />
               <p className="lp-small">Open the app and sign in with <strong>{email}</strong>{isEmailAccount ? ' using “Sign in with email” and the same password' : ' using Google'}. Premium will be there.</p>
               <a className="lp-link" href="/">Or use it in the browser</a>
             </>
@@ -368,7 +408,7 @@ export default function PremiumLanding() {
 
   const lifetimeCard = (
     <button type="button" role="radio" aria-checked={plan === 'lifetime'} className={`lp-plan is-main ${plan === 'lifetime' ? 'is-selected' : ''}`} onClick={() => onPlanClick('lifetime')}>
-      <span className="lp-plan-flag">{upgrade ? 'Yearly member price' : offer?.foundingOpen === false ? 'Pay once' : `Founding offer${offer ? ` · ${offer.foundingLeft} left` : ''}`}</span>
+      <span className="lp-plan-flag">{upgrade ? 'Yearly member price' : offer?.foundingOpen === false ? 'Pay once' : `Early bird${offer ? ` · ${offer.foundingLeft} left` : ''}`}</span>
       <span className="lp-plan-name">Lifetime</span>
       <span className="lp-plan-price">₹{lifetimePrice}{wasPrice ? <s>₹{wasPrice}</s> : null}</span>
       <span className="lp-plan-sub">Pay once · Premium forever · no autopay</span>
@@ -398,7 +438,7 @@ export default function PremiumLanding() {
       <section className="lp-card" aria-labelledby="lp-plans-title">
         <h2 id="lp-plans-title">Get Premium</h2>
         {offer?.foundingOpen && !upgrade && (
-          <p className="lp-urgency">⏳ Founding price ends in <strong>{daysLeft} day{daysLeft === 1 ? '' : 's'}</strong> or when {offer.foundingLeft} more seats are gone.</p>
+          <p className="lp-urgency">⏳ Early bird price ends in <strong>{daysLeft} day{daysLeft === 1 ? '' : 's'}</strong> or when {offer.foundingLeft} more seats are gone.</p>
         )}
         <div className="lp-plans" role="radiogroup" aria-label="Choose a plan">
           {lifetimeCard}

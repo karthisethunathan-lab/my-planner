@@ -359,7 +359,9 @@ export function HabitsPage({ goals, progress, selectedYear, selectedMonth, daysI
               {resetScope === 'all' && (
                 <p>Removes <strong>all habits, check marks and notes from every month</strong> you have ever tracked. Your account, daily tasks and subscription are kept.</p>
               )}
-              <p>The 10 XP earned for each removed check mark is taken back, so your level and badges may go down. XP from daily tasks is kept.</p>
+              {resetScope === 'all'
+                ? <p>Your <strong>XP and level go back to zero</strong>, so level badges are removed too.</p>
+                : <p>The 10 XP earned for each removed check mark is taken back, so your level and badges may go down. XP from daily tasks is kept.</p>}
               <p className="hh-confirm-strong">This can't be undone.</p>
             </div>
             <label className="hh-ack">

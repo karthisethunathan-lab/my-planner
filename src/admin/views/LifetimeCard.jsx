@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { adminApi } from '../adminApi';
 import { fmtDateTime } from '../format';
 
-const KIND = { founding: 'Founding', regular: 'Regular', upgrade: 'Upgrade from Yearly' };
+const KIND = { founding: 'Early bird', regular: 'Regular', upgrade: 'Upgrade from Yearly' };
 const VIA = { razorpay: 'Website', google_play: 'Google Play' };
 const inr = (n) => `₹${(Number(n) || 0).toLocaleString('en-IN')}`;
 
@@ -27,7 +27,7 @@ export default function LifetimeCard() {
   const tiles = [
     { label: 'Lifetime sold', value: data.sold || 0, sub: `${data.byVia?.google_play || 0} Google Play · ${data.byVia?.razorpay || 0} website` },
     { label: 'Lifetime revenue', value: inr(data.revenueInr), sub: 'list prices, before fees' },
-    { label: 'Founding seats', value: f.open ? `${Math.max(0, (f.cap || 0) - (f.sold || 0))} left` : 'Closed', sub: f.open ? `${f.sold || 0} of ${f.cap || 0} · ends ${endsLabel}` : `now ${inr(data.priceNowInr)}` },
+    { label: 'Early bird seats', value: f.open ? `${Math.max(0, (f.cap || 0) - (f.sold || 0))} left` : 'Closed', sub: f.open ? `${f.sold || 0} of ${f.cap || 0} · ends ${endsLabel}` : `now ${inr(data.priceNowInr)}` },
     { label: 'Upgrades from Yearly', value: data.byKind?.upgrade || 0, sub: `${data.refunded || 0} refunded` },
   ];
 
@@ -62,7 +62,7 @@ export default function LifetimeCard() {
           </table>
         </div>
       ) : (
-        <p className="ad-muted" style={{ marginTop: 10 }}>No Lifetime sales yet. The founding offer is {inr(299)} for the first {f.cap || 500} buyers or until {endsLabel}.</p>
+        <p className="ad-muted" style={{ marginTop: 10 }}>No Lifetime sales yet. The early bird offer is {inr(299)} for the first {f.cap || 500} buyers or until {endsLabel}.</p>
       )}
     </section>
   );

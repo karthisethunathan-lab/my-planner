@@ -1,174 +1,111 @@
+import { useEffect, useRef, useState } from 'react';
 
-const HeatmapCalendar = ({ data, isDarkMode }) => {
-  // data is an object mapping "YYYY-MM-DD" to check-in counts (number)
+// Last 12 months of check-ins. data: { "YYYY-MM-DD": { done, total } }
+// done = habits checked that day, total = habits tracked that month.
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const CELL = 12;
+const GAP = 3;
 
-  // 1. Get range: last 365 days
+const pad = (n) => String(n).padStart(2, '0');
+const keyOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+function levelOf(entry) {
+  if (!entry || !entry.done) return 0;
+  const ratio = entry.total > 0 ? entry.done / entry.total : 1;
+  if (ratio >= 0.999) return 4;
+  if (ratio >= 0.66) return 3;
+  if (ratio >= 0.33) return 2;
+  return 1;
+}
+
+function buildWeeks() {
   const today = new Date();
-  const dates = [];
-  
-  // Go back 364 days ago
-  const startDate = new Date();
-  startDate.setDate(today.getDate() - 364);
-
-  // Generate 365 days
-  let current = new Date(startDate.getTime());
-  while (current <= today) {
-    dates.push(new Date(current.getTime()));
-    current.setDate(current.getDate() + 1);
+  today.setHours(0, 0, 0, 0);
+  const start = new Date(today);
+  start.setDate(start.getDate() - 364);
+  start.setDate(start.getDate() - ((start.getDay() + 6) % 7)); // back to Monday
+  const weeks = [];
+  for (let d = new Date(start); d <= today; d.setDate(d.getDate() + 1)) {
+    const row = (d.getDay() + 6) % 7; // Monday = 0
+    if (row === 0) weeks.push(Array(7).fill(null));
+    weeks[weeks.length - 1][row] = new Date(d);
   }
+  return weeks;
+}
 
-  // 2. Group into weeks (column arrays of 7 slots)
-  // We want columns representing weeks, rows representing Sunday (0) to Saturday (6)
-  const columns = [];
-  let currentWeek = Array(7).fill(null);
+const HeatmapCalendar = ({ data }) => {
+  const [weeks] = useState(buildWeeks);
+  const [picked, setPicked] = useState(null);
+  const scrollRef = useRef(null);
 
-  dates.forEach((date) => {
-    const dayOfWeek = date.getDay(); // 0 is Sunday, 6 is Saturday
-    currentWeek[dayOfWeek] = date;
+  // Start at the latest weeks (they are on the right)
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollLeft = el.scrollWidth;
+  }, []);
 
-    if (dayOfWeek === 6 || date.getTime() === today.getTime()) {
-      columns.push(currentWeek);
-      currentWeek = Array(7).fill(null);
-    }
-  });
-
-  // Helper to format date as key YYYY-MM-DD
-  const formatDateString = (d) => {
-    if (!d) return '';
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-  };
-
-  const getCellColor = (count) => {
-    if (!count || count <= 0) {
-      return isDarkMode ? '#1e293b' : '#e2e8f0'; // light gray / slate
-    }
-    if (count === 1) return '#20758540'; // 25% opacity
-    if (count === 2) return '#20758580'; // 50% opacity
-    if (count === 3) return '#207585c0'; // 75% opacity
-    return '#207585'; // 100% opacity
-  };
-
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  
-  // To render month labels on top, we can scan columns and mark where a new month starts
   const monthLabels = [];
-  columns.forEach((week, colIdx) => {
-    // Find the first non-null date in this week
-    const firstDate = week.find(d => d !== null);
-    if (firstDate && firstDate.getDate() <= 7) {
-      monthLabels.push({
-        label: months[firstDate.getMonth()],
-        index: colIdx
-      });
-    }
+  weeks.forEach((week, i) => {
+    const first = week.find((d) => d && d.getDate() === 1);
+    if (first && i < weeks.length - 1) monthLabels.push({ i, label: MONTHS[first.getMonth()] });
   });
+
+  let activeDays = 0; let fullDays = 0;
+  Object.values(data || {}).forEach((e) => { if (e?.done) { activeDays++; if (levelOf(e) === 4) fullDays++; } });
+
+  const pickedEntry = picked ? data?.[keyOf(picked)] : null;
+  const width = weeks.length * (CELL + GAP);
 
   return (
-    <div className="heatmap-container" style={{
-      display: 'flex',
-      flexDirection: 'column',
-      alignItems: 'center',
-      padding: '20px',
-      backgroundColor: isDarkMode ? '#111e36' : '#ffffff',
-      borderRadius: '12px',
-      overflowX: 'auto',
-      width: '100%',
-      maxWidth: '100%',
-      boxSizing: 'border-box'
-    }}>
-      <div style={{ minWidth: '760px' }}>
-        {/* Month Labels */}
-        <div style={{ display: 'flex', marginLeft: '30px', marginBottom: '8px', fontSize: '11px', color: '#64748b', height: '16px', position: 'relative' }}>
-          {monthLabels.map((m, idx) => (
-            <div 
-              key={idx} 
-              style={{ 
-                position: 'absolute', 
-                left: `${m.index * 13.5}px`, 
-                whiteSpace: 'nowrap'
-              }}
-            >
-              {m.label}
-            </div>
-          ))}
-        </div>
-
-        <div style={{ display: 'flex', gap: '4px' }}>
-          {/* Day of Week Labels */}
-          <div style={{ 
-            display: 'flex', 
-            flexDirection: 'column', 
-            justifyContent: 'space-between', 
-            height: '88px', 
-            fontSize: '9px', 
-            color: '#94a3b8', 
-            width: '24px', 
-            paddingRight: '6px',
-            textAlign: 'right',
-            lineHeight: '11px'
-          }}>
-            <span>Sun</span>
-            <span>Tue</span>
-            <span>Thu</span>
-            <span>Sat</span>
-          </div>
-
-          {/* Grid columns */}
-          <div style={{ display: 'flex', gap: '3.5px' }}>
-            {columns.map((week, colIdx) => (
-              <div key={colIdx} style={{ display: 'flex', flexDirection: 'column', gap: '3.5px' }}>
-                {week.map((date, rowIdx) => {
-                  if (!date) {
-                    return (
-                      <div 
-                        key={rowIdx} 
-                        style={{ 
-                          width: '10px', 
-                          height: '10px', 
-                          backgroundColor: 'transparent' 
-                        }} 
-                      />
-                    );
-                  }
-                  const dateStr = formatDateString(date);
-                  const count = data[dateStr] || 0;
-                  const color = getCellColor(count);
-                  const formattedDisplayDate = date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-                  const tooltipText = `${count} habit${count === 1 ? '' : 's'} completed on ${formattedDisplayDate}`;
-
-                  return (
-                    <div 
-                      key={rowIdx} 
-                      title={tooltipText}
-                      style={{ 
-                        width: '10px', 
-                        height: '10px', 
-                        backgroundColor: color, 
-                        borderRadius: '2px',
-                        cursor: 'pointer',
-                        transition: 'transform 0.1s'
-                      }}
-                      onMouseOver={(e) => e.currentTarget.style.transform = 'scale(1.2)'}
-                      onMouseOut={(e) => e.currentTarget.style.transform = 'none'}
-                    />
-                  );
-                })}
-              </div>
+    <div className="hm">
+      <div className="hm-scroll" ref={scrollRef}>
+        <div className="hm-inner" style={{ width: width + 30 }}>
+          <div className="hm-months" style={{ marginLeft: 30 }}>
+            {monthLabels.map((m) => (
+              <span key={`${m.i}-${m.label}`} style={{ left: m.i * (CELL + GAP) }}>{m.label}</span>
             ))}
           </div>
+          <div className="hm-body">
+            <div className="hm-days" aria-hidden="true">
+              <span>Mon</span><span /><span>Wed</span><span /><span>Fri</span><span /><span />
+            </div>
+            <div className="hm-grid" role="grid" aria-label="Check-ins over the last 12 months">
+              {weeks.map((week, wi) => (
+                <div className="hm-col" key={wi} role="row">
+                  {week.map((date, ri) => {
+                    if (!date) return <span key={ri} className="hm-cell is-empty" />;
+                    const k = keyOf(date);
+                    const entry = data?.[k];
+                    const lvl = levelOf(entry);
+                    const label = `${date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}: ${entry?.done || 0} of ${entry?.total || 0} habits`;
+                    return (
+                      <button
+                        type="button"
+                        key={ri}
+                        role="gridcell"
+                        className={`hm-cell lvl-${lvl} ${picked && keyOf(picked) === k ? 'is-picked' : ''}`}
+                        title={label}
+                        aria-label={label}
+                        onClick={() => setPicked(date)}
+                      />
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
+      </div>
 
-        {/* Heatmap Legend */}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '4px', marginTop: '12px', fontSize: '11px', color: '#64748b', marginRight: '4px' }}>
+      <div className="hm-foot">
+        <p className="hm-detail" aria-live="polite">
+          {picked
+            ? <><strong>{picked.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</strong> · {pickedEntry?.done || 0} of {pickedEntry?.total || 0} habits done</>
+            : <><strong>{activeDays}</strong> active days · <strong>{fullDays}</strong> perfect days</>}
+        </p>
+        <div className="hm-legend" aria-hidden="true">
           <span>Less</span>
-          <div style={{ width: '10px', height: '10px', backgroundColor: getCellColor(0), borderRadius: '2px' }} />
-          <div style={{ width: '10px', height: '10px', backgroundColor: getCellColor(1), borderRadius: '2px' }} />
-          <div style={{ width: '10px', height: '10px', backgroundColor: getCellColor(2), borderRadius: '2px' }} />
-          <div style={{ width: '10px', height: '10px', backgroundColor: getCellColor(3), borderRadius: '2px' }} />
-          <div style={{ width: '10px', height: '10px', backgroundColor: getCellColor(4), borderRadius: '2px' }} />
+          {[0, 1, 2, 3, 4].map((l) => <i key={l} className={`hm-cell lvl-${l}`} />)}
           <span>More</span>
         </div>
       </div>
