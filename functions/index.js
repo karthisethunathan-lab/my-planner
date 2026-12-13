@@ -1091,7 +1091,16 @@ exports.adminApi = onRequest({
  * Everyone else (iPhone, computers, link-preview bots) goes to the website with ?ref=CODE,
  * which the page remembers for the next sign-in.
  */
-exports.inviteLink = onRequest({ cors: false }, (req, res) => {
+exports.inviteLink = onRequest({ cors: false }, async (req, res) => {
+    // POST /i/CODE/installed: the Android app's first start after installing from this invite
+    const inst = (req.path || "").match(/^\/i\/([A-Za-z0-9]{4,12})\/installed\/?$/);
+    if (inst) {
+        if (req.method === "POST") {
+            try { await ops.markInstalled(inst[1]); } catch (e) { console.error("markInstalled failed:", e.message); }
+        }
+        res.status(204).send("");
+        return;
+    }
     const m = (req.path || "").match(/^\/i\/([A-Za-z0-9]{4,12})\/?$/);
     const code = m ? m[1].toUpperCase() : "";
     const rawSrc = String(req.query.utm_source || "whatsapp");

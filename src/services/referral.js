@@ -24,10 +24,22 @@ function readStored() {
   try { return JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch { return null; }
 }
 
+// Tells the server once that this Android install came from an invite, so the admin's
+// Friends & family list shows "Installed" before the friend signs in.
+function reportInstallOnce(info) {
+  if (!info?.code || info.platform !== 'android' || info.installReported) return;
+  fetch(`https://monthlyplanner.web.app/i/${info.code}/installed`, { method: 'POST', mode: 'no-cors', keepalive: true })
+    .then(() => {
+      const s = readStored();
+      if (s && s.code === info.code) localStorage.setItem(STORE_KEY, JSON.stringify({ ...s, installReported: true }));
+    })
+    .catch(() => { /* offline: tried again on the next start */ });
+}
+
 // Returns { code, source, medium, campaign, raw, platform, capturedAt } or null. Safe to call often.
 export async function getReferral() {
   const stored = readStored();
-  if (stored) return stored;
+  if (stored) { reportInstallOnce(stored); return stored; }
 
   let info = null;
   if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
@@ -61,5 +73,6 @@ export async function getReferral() {
   info.capturedAt = new Date().toISOString();
   // Only remember a real result, so a web visit before clicking an invite can still pick one up later
   if (info.code || info.source || info.platform !== 'web') localStorage.setItem(STORE_KEY, JSON.stringify(info));
+  reportInstallOnce(info);
   return info;
 }

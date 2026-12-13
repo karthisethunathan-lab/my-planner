@@ -143,7 +143,7 @@ async function getVersionsData() {
 
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const GROUPS = ["Family", "Friend", "Colleague", "Other"];
-const STATUSES = ["new", "invited", "joined", "web", "declined"];
+const STATUSES = ["new", "invited", "installed", "joined", "web", "declined"];
 const randomCode = () => Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join("");
 
 function normalizePhone(raw, countryCode) {
@@ -159,10 +159,10 @@ function normalizePhone(raw, countryCode) {
 /**
  * Marks contacts whose invite code is on a user profile. Android sign-in → "joined" (installed
  * app); otherwise "web". An account older than the invite is flagged existingUser. Statuses set
- * by hand are left alone, except "new" and "invited".
+ * by hand are left alone, except "new", "invited" and "installed".
  */
 async function syncJoined(list) {
-  const checkable = list.filter((c) => c.statusSource === "auto" || c.status === "new" || c.status === "invited");
+  const checkable = list.filter((c) => c.statusSource === "auto" || c.status === "new" || c.status === "invited" || c.status === "installed");
   const found = {};
   const codes = checkable.map((c) => c.code);
   for (let i = 0; i < codes.length; i += 30) {
@@ -189,6 +189,27 @@ async function syncJoined(list) {
   });
   await Promise.all(writes);
   return { contacts: next, newlyJoined };
+}
+
+/**
+ * Called by the Android app on its first start when it was installed from an invite link
+ * (no sign-in yet). Records the install once; a contact still at "new" or "invited" moves to
+ * "installed". Sign-in later moves it on to "joined" via syncJoined. Unknown codes are ignored.
+ */
+async function markInstalled(rawCode) {
+  const code = String(rawCode || "").toUpperCase();
+  if (!/^[A-Z0-9]{4,12}$/.test(code)) return false;
+  const ref = db().collection("promo_contacts").doc(code);
+  return db().runTransaction(async (t) => {
+    const snap = await t.get(ref);
+    if (!snap.exists) return false;
+    const c = snap.data();
+    if (c.installedAt) return false;
+    const patch = { installedAt: new Date().toISOString() };
+    if (c.status === "new" || c.status === "invited") Object.assign(patch, { status: "installed", statusSource: "auto" });
+    t.update(ref, patch);
+    return true;
+  });
 }
 
 async function listPromo({ sync = true } = {}) {
@@ -272,5 +293,5 @@ async function savePromoConfig({ inviteTemplate, countryCode }) {
 
 module.exports = {
   getUserDetail, listErrors, updateErrors, getVersionsData,
-  listPromo, addContacts, updateContact, deleteContact, savePromoConfig,
+  listPromo, addContacts, updateContact, deleteContact, savePromoConfig, markInstalled,
 };

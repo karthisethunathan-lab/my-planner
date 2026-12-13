@@ -55,7 +55,9 @@ try {
       }),
       isTokenAutoRefreshEnabled: false,
     });
-  } else if (!import.meta.env.DEV) {
+  } else if (!import.meta.env.DEV && !document.getElementById("fire_app_check_[DEFAULT]")) {
+    // The guard: some link checkers (e.g. Facebook's) run this script twice on one page.
+    // A second start would ask reCAPTCHA to render into the same element and throw.
     initializeAppCheck(app, {
       provider: new ReCaptchaEnterpriseProvider(APP_CHECK_SITE_KEY),
       isTokenAutoRefreshEnabled: false,

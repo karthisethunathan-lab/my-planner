@@ -17,8 +17,8 @@ I'd really love it if you try it and tell me what you think 🙏
 {link}`;
 
 const STATUS = {
-  new: ['Not invited', ''], invited: ['Invited', 'is-trial'], joined: ['Installed app', 'is-ok'],
-  web: ['Using website', 'is-ok'], declined: ['Not interested', 'is-bad'],
+  new: ['Not invited', ''], invited: ['Invited', 'is-trial'], installed: ['Installed', 'is-trial'],
+  joined: ['Installed & signed in', 'is-ok'], web: ['Signed in on website', 'is-ok'], declined: ['Not interested', 'is-bad'],
 };
 
 const CHANNELS = [
@@ -72,7 +72,8 @@ function People({ contacts, setContacts, template, countryCode, onFlash, onError
   const stats = useMemo(() => {
     const invited = contacts.filter((c) => c.status !== 'new').length;
     const joined = contacts.filter((c) => c.status === 'joined' || c.status === 'web').length;
-    return { total: contacts.length, invited, joined, rate: invited ? Math.round((joined / invited) * 100) : 0 };
+    const installedOnly = contacts.filter((c) => c.status === 'installed').length;
+    return { total: contacts.length, invited, joined, installedOnly, rate: invited ? Math.round((joined / invited) * 100) : 0 };
   }, [contacts]);
 
   const visible = useMemo(() => {
@@ -141,7 +142,7 @@ function People({ contacts, setContacts, template, countryCode, onFlash, onError
       <section className="ad-kpis" aria-label="Invites">
         <div className="ad-kpi"><span className="ad-kpi-label">People</span><span className="ad-kpi-value">{stats.total}</span><span className="ad-kpi-sub">in your list</span></div>
         <div className="ad-kpi"><span className="ad-kpi-label">Invited</span><span className="ad-kpi-value">{stats.invited}</span><span className="ad-kpi-sub">{stats.total - stats.invited} not yet</span></div>
-        <div className="ad-kpi"><span className="ad-kpi-label">Joined</span><span className="ad-kpi-value">{stats.joined}</span><span className="ad-kpi-sub">{stats.rate}% of invited</span></div>
+        <div className="ad-kpi"><span className="ad-kpi-label">Signed in</span><span className="ad-kpi-value">{stats.joined}</span><span className="ad-kpi-sub">{stats.rate}% of invited{stats.installedOnly ? ` · ${stats.installedOnly} installed, not signed in` : ''}</span></div>
       </section>
 
       <section className="ad-card">
@@ -184,7 +185,8 @@ function People({ contacts, setContacts, template, countryCode, onFlash, onError
                   <span className="ad-muted ad-small">
                     +{c.phone}
                     {c.invitesSent > 0 && ` · sent ${c.invitesSent}×${c.lastInvitedAt ? ` · last ${fmtDate(c.lastInvitedAt, false)}` : ''}`}
-                    {(c.status === 'joined' || c.status === 'web') && c.joinedAt && ` · joined ${fmtDate(c.joinedAt, false)}`}
+                    {c.installedAt && ` · installed ${fmtDate(c.installedAt, false)}`}
+                    {(c.status === 'joined' || c.status === 'web') && c.joinedAt && ` · signed in ${fmtDate(c.joinedAt, false)}`}
                     {c.existingUser && ' · already had an account'}
                     {c.note && ` · ${c.note}`}
                   </span>

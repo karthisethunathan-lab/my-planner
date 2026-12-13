@@ -155,9 +155,12 @@ async function getTodayData() {
   // ── Invites ──
   let notInvited = 0;
   let waiting = 0;
+  let installedNoSignIn = 0;
   contactsSnap.forEach((doc) => {
     const c = doc.data();
     if (c.status === "new") notInvited++;
+    const installed = toDate(c.installedAt);
+    if (c.status === "installed" && installed && nowMs - installed.getTime() > 2 * DAY) installedNoSignIn++;
     const invited = toDate(c.lastInvitedAt || c.invitedAt);
     if (c.status === "invited" && invited && nowMs - invited.getTime() > 3 * DAY) waiting++;
   });
@@ -178,6 +181,7 @@ async function getTodayData() {
   if (outdated) attention.push({ id: "outdated", severity: "info", title: `${outdated} active Android user${outdated > 1 ? "s" : ""} on an older version`, detail: `${production ? "On Google Play now" : "Latest seen"}: ${latest}. Send an "App update" notice.`, section: "engage", tab: "notifications" });
   if (otherUnanswered) attention.push({ id: "reviews", severity: "info", title: `${otherUnanswered} review${otherUnanswered > 1 ? "s" : ""} waiting for a reply`, detail: "", section: "quality", tab: "reviews" });
   if (waiting) attention.push({ id: "invites-waiting", severity: "info", title: `${waiting} invite${waiting > 1 ? "s" : ""} sent over 3 days ago, not joined`, detail: "A friendly reminder on WhatsApp often helps.", section: "engage", tab: "promotion" });
+  if (installedNoSignIn) attention.push({ id: "invites-installed", severity: "info", title: `${installedNoSignIn} friend${installedNoSignIn > 1 ? "s" : ""} installed the app but didn't sign in`, detail: "Installed over 2 days ago. A quick message on how to start can help.", section: "engage", tab: "promotion" });
   if (notInvited) attention.push({ id: "invites-new", severity: "info", title: `${notInvited} contact${notInvited > 1 ? "s" : ""} not invited yet`, detail: "", section: "engage", tab: "promotion" });
   if (cancellingAtPeriodEnd) attention.push({ id: "cancelling", severity: "info", title: `${cancellingAtPeriodEnd} Premium user${cancellingAtPeriodEnd > 1 ? "s" : ""} cancelling at period end`, detail: "", section: "users" });
 
