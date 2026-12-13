@@ -405,6 +405,7 @@ async function cancelPlaySubscription(subscriptionId, purchaseToken) {
 
 module.exports = {
   DEFAULT_PACKAGE_NAME,
+  getPlayCredentials,
   syncPlayConsoleStats,
   syncPlayReviews,
   replyToPlayReview,

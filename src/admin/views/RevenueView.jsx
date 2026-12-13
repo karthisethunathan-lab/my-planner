@@ -2,6 +2,7 @@ import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Toolti
 import { CHART } from '../chartTheme';
 import ChartTip from './ChartTip';
 import LifetimeCard from './LifetimeCard';
+import MoneyCard from './MoneyCard';
 
 const fmtMonth = (m) => new Date(m + '-01T00:00:00').toLocaleDateString(undefined, { month: 'short', year: '2-digit' });
 
@@ -51,6 +52,8 @@ export default function RevenueView({ summary, error, onRetry, isDarkMode }) {
           </div>
         ))}
       </section>
+
+      <MoneyCard isDarkMode={isDarkMode} />
 
       <LifetimeCard />
 

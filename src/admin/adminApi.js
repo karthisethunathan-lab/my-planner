@@ -127,6 +127,38 @@ export const adminApi = {
     return callAdminEndpoint('/versions');
   },
 
+  /** Money received, fees, expenses and profit per month, plus the expense list */
+  getFinance(months = 12) {
+    return callAdminEndpoint(`/finance?months=${encodeURIComponent(months)}`);
+  },
+
+  async addExpense(expense) {
+    return (await post("/finance/expense/add", { expense })).expense;
+  },
+
+  async updateExpense(id, expense) {
+    return (await post("/finance/expense/update", { id, expense })).expense;
+  },
+
+  deleteExpense(id) {
+    return post("/finance/expense/delete", { id });
+  },
+
+  /** settings: limit, GST, income tax %, Play reports bucket, billing table, Meta account (+ token, write-only) */
+  async saveFinanceSettings(settings) {
+    return (await post("/finance/settings", { settings })).settings;
+  },
+
+  /** Imports Play earnings, Cloud bill and Meta ad spend now */
+  syncFinance() {
+    return post("/finance/sync");
+  },
+
+  /** Sends last month's profit summary to the signed-in admin's phone */
+  sendFinanceSummaryTest() {
+    return post("/finance/summary-test");
+  },
+
   /** Lifetime Premium sales, founding seats left, recent sales */
   getLifetime() {
     return callAdminEndpoint('/lifetime');

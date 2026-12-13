@@ -11,6 +11,7 @@ const KINDS = {
   errors: "Error spikes and payment errors",
   reviews: "1–2★ reviews on Google Play",
   subscribers: "New and cancelling subscribers",
+  money: "Money: spending limit passed, and last month's profit on the 1st",
 };
 const SPIKE_COUNT = 5;          // reports in the last hour that count as a spike
 const SPIKE_QUIET_MS = 2 * 3600e3;

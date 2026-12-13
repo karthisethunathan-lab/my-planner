@@ -570,6 +570,7 @@ const { syncPlayConsoleStats, syncPlayReviews, replyToPlayReview } = require("./
 const { estimateNotificationRecipients, sendAdminNotification, processScheduledNotifications } = require("./admin/notificationsService");
 const ops = require("./admin/opsService");
 const alerts = require("./admin/alertService");
+const finance = require("./admin/financeService");
 const { onDocumentCreated, onDocumentUpdated } = require("firebase-functions/v2/firestore");
 
 /**
@@ -625,6 +626,18 @@ exports.buildAdminSummary = onSchedule({
     console.log("Admin summary built:", s.generatedAt, "users:", s.totalUsers);
 });
 
+// Money: imports (Play earnings, Cloud bill, Meta ads), spending alert, and the 1st-of-month profit summary
+exports.financeNightly = onSchedule({
+    schedule: "0 8 * * *",
+    timeZone: "Asia/Kolkata",
+    memory: "512MiB",
+    timeoutSeconds: 300,
+    secrets: [PLAY_SERVICE_ACCOUNT_JSON, RAZORPAY_KEY_SECRET]
+}, async () => {
+    const out = await finance.nightly();
+    console.log("financeNightly:", JSON.stringify(out).slice(0, 500));
+});
+
 exports.sendScheduledNotifications = onSchedule({
     schedule: "every 5 minutes",
     timeZone: "UTC",
@@ -643,7 +656,7 @@ exports.sendScheduledNotifications = onSchedule({
  */
 exports.adminApi = onRequest({
     cors: ALLOWED_ORIGINS,
-    secrets: [PLAY_SERVICE_ACCOUNT_JSON],
+    secrets: [PLAY_SERVICE_ACCOUNT_JSON, RAZORPAY_KEY_SECRET],
     memory: "512MiB",
     timeoutSeconds: 60
 }, async (req, res) => {
@@ -701,6 +714,49 @@ exports.adminApi = onRequest({
         }
         if (path.endsWith("/errors")) {
             return res.status(200).json({ errors: await ops.listErrors() });
+        }
+        // Money: expenses the admin enters, money received and profit per month
+        if (path.endsWith("/finance/expense/add")) {
+            needPost();
+            const expense = await finance.addExpense(body.expense, adminUser.uid);
+            await auditLog(adminUser, "finance.expense_add", { category: expense.category, amountInr: expense.amountInr, repeat: expense.repeat });
+            await finance.checkSpendLimit().catch((e) => console.error("spend limit check:", e.message));
+            return res.status(200).json({ expense });
+        }
+        if (path.endsWith("/finance/expense/update")) {
+            needPost();
+            const expense = await finance.updateExpense(body.id, body.expense);
+            await auditLog(adminUser, "finance.expense_update", { id: expense.id, category: expense.category, amountInr: expense.amountInr });
+            await finance.checkSpendLimit().catch((e) => console.error("spend limit check:", e.message));
+            return res.status(200).json({ expense });
+        }
+        if (path.endsWith("/finance/expense/delete")) {
+            needPost();
+            const result = await finance.deleteExpense(body.id);
+            await auditLog(adminUser, "finance.expense_delete", result);
+            return res.status(200).json(result);
+        }
+        if (path.endsWith("/finance/settings")) {
+            if (req.method === "POST") {
+                const settings = await finance.saveSettings(body.settings);
+                const changedToken = typeof body.settings?.metaToken === "string";
+                await auditLog(adminUser, "finance.settings", { limit: settings.monthlySpendLimitInr, gst: settings.gstRegistered, taxPct: settings.incomeTaxPct, play: !!settings.playReportsBucket, cloud: !!settings.billingTable, meta: !!settings.metaAdAccountId, tokenChanged: changedToken });
+                return res.status(200).json({ settings });
+            }
+            return res.status(200).json({ settings: await finance.getPublicSettings() });
+        }
+        if (path.endsWith("/finance/sync")) {
+            needPost();
+            const result = await finance.syncNow();
+            await auditLog(adminUser, "finance.sync", { states: Object.fromEntries(Object.entries(result.status).map(([k, v]) => [k, v.state])) });
+            return res.status(200).json(result);
+        }
+        if (path.endsWith("/finance/summary-test")) {
+            needPost();
+            return res.status(200).json(await finance.sendMonthlySummary({ force: true, onlyUid: adminUser.uid }));
+        }
+        if (path.endsWith("/finance")) {
+            return res.status(200).json(await finance.getFinance(req.query.months));
         }
         if (path.endsWith("/lifetime")) {
             return res.status(200).json(await lifetime.getLifetimeStats());
