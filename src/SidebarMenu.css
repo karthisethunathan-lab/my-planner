@@ -264,3 +264,23 @@
 .sb-play-text { display: flex; flex-direction: column; gap: 2px; }
 .sb-play-text strong { font-size: 14px; }
 .sb-play-text span { font-size: 12.5px; opacity: .7; }
+
+/* Daily reminder */
+.sb-reminder .sb-theme-toggle { margin-bottom: 0; }
+.sb-reminder-time {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 8px 34px;
+  padding: 6px 10px;
+  border: 1px solid var(--sb-border);
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--sb-muted);
+  cursor: pointer;
+}
+.sb-reminder-time-value { font-weight: 700; color: #207585; }
+.sb-root.dark .sb-reminder-time-value { color: #5fc4d4; }
+.sb-reminder-time input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
+.sb-reminder-note { margin: 0 0 8px 34px; font-size: 12px; color: var(--sb-muted); }

@@ -162,5 +162,15 @@
     "status": "built",
     "timestamp": "2026-12-12T16:03:25.157Z",
     "promotedToProductionAt": "2026-12-13T08:03:05.598Z"
+  },
+  {
+    "versionName": "1.0.20",
+    "versionCode": 21,
+    "notes": "Daily habit reminder (local notifications), Monthly to Yearly/Lifetime upgrades with Play plan replacement, level badge bars after reset, invite install tracking.",
+    "fileName": "app-release.aab",
+    "fileSize": "6.65 MB",
+    "playTrack": "internal",
+    "status": "built",
+    "timestamp": "2026-12-13T14:41:20.012Z"
   }
 ]

@@ -24,6 +24,7 @@ import LoadingScreen from './LoadingScreen';
 import { syncHabitsToNativeWidget, checkAndSyncPendingWidgetToggles } from './widgetBridge';
 import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
+import { reminderSupported, scheduleDailyReminders } from './services/dailyReminder';
 import { NativePurchases, PURCHASE_TYPE } from '@capgo/native-purchases';
 import { reportCrash } from './services/crashTelemetry';
 import { runBackHandlers } from './services/backStack';
@@ -236,6 +237,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   const [isPaywallOpen, setIsPaywallOpen] = useState(false);
   const [paywallReason, setPaywallReason] = useState('');
   const [selectedBillingPeriod, setSelectedBillingPeriod] = useState('monthly');
+  const [upgradeChoice, setUpgradeChoice] = useState('yearly');
   const selectedBillingPeriodRef = React.useRef(selectedBillingPeriod);
   React.useEffect(() => { selectedBillingPeriodRef.current = selectedBillingPeriod; }, [selectedBillingPeriod]);
   const [renderNowMs] = useState(() => Date.now());
@@ -316,6 +318,28 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       };
     }
   }, [user]);
+
+  // Daily reminder (Android): re-plan when today's ticks change. Today's open daily habits are only
+  // known while the current month is on screen; otherwise the last known count for today is kept.
+  useEffect(() => {
+    if (!reminderSupported()) return undefined;
+    const t = setTimeout(() => {
+      const now = new Date();
+      if (selectedYear !== now.getFullYear() || selectedMonth !== now.getMonth()) { scheduleDailyReminders(); return; }
+      const daily = (goals || []).filter(g => g.frequencyType === 'daily');
+      if (!daily.length) { scheduleDailyReminders(); return; }
+      const remainingToday = daily.filter(g => !progress[`${selectedYear}-${selectedMonth}-${g.id}-${now.getDate()}`]).length;
+      scheduleDailyReminders({ remainingToday });
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [goals, progress, selectedYear, selectedMonth]);
+
+  // Coming back to the app moves the 14-day reminder window forward
+  useEffect(() => {
+    if (!reminderSupported()) return undefined;
+    const l = App.addListener('resume', () => scheduleDailyReminders());
+    return () => { l.then(x => x.remove()).catch(() => {}); };
+  }, []);
 
   // Android back button: close the top-most layer first, then go back to the home screen,
   // and only leave the app after a second press within 2 seconds on the home screen.
@@ -1286,7 +1310,12 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   // ==========================================================================
   // ⚡ FIXED RECURRING MANDATE CHECKOUT (REMOVED ONE-TIME AMOUNT FORCING)
   // ==========================================================================
-  const executeMobileNativeIAP = async () => {
+  // An active (not cancelling) Google Play Monthly plan moving to Yearly: replaced in Play, not bought twice
+  const isPlayMonthlyUpgrade = (plan) => plan === 'yearly' && Capacitor.isNativePlatform() && isPremium
+    && subscriptionDetails.planTier === 'monthly' && subscriptionDetails.paymentProvider === 'google_play'
+    && !subscriptionDetails.cancelAtCycleEnd && playPurchaseRef.current?.productIdentifier === 'monthly_premium';
+
+  const executeMobileNativeIAP = async (plan = selectedBillingPeriod) => {
     if (isGuest || !user?.uid) {
       showAlert("In-App Purchases are only available for registered Cloud accounts. Please sign up to access subscription upgrades!", "Cloud Account Required", "warning");
       return;
@@ -1301,7 +1330,8 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         return;
       }
 
-      const productId = selectedBillingPeriod === 'monthly' ? 'monthly_premium' : 'yearly_premium';
+      selectedBillingPeriodRef.current = plan;
+      const productId = plan === 'monthly' ? 'monthly_premium' : 'yearly_premium';
       const { products } = await NativePurchases.getProducts({
         productIdentifiers: [productId],
         productType: PURCHASE_TYPE.SUBS
@@ -1320,12 +1350,21 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         planIdentifier: matchedProduct.identifier,
         offerToken: matchedProduct.offerToken,
         appAccountToken: user.uid,
-        autoAcknowledgePurchases: true
+        autoAcknowledgePurchases: true,
+        // Monthly -> Yearly: Google Play swaps the plans and credits the unused monthly days, so the
+        // monthly plan never renews alongside the yearly one. A cancelled monthly plan won't renew
+        // anyway, so it is bought normally.
+        ...(isPlayMonthlyUpgrade(plan) ? {
+          oldPurchaseToken: playPurchaseRef.current.purchaseToken,
+          oldProductIdentifier: playPurchaseRef.current.productIdentifier,
+          replacementMode: 'WITH_TIME_PRORATION',
+        } : {})
       });
 
       await verifyAndActivateGooglePlayPurchase(transaction);
       setIsPaywallOpen(false);
-      showAlert("🎉 Premium unlocked successfully via Google Play Billing!", "Purchase Successful", "success");
+      setIsSubscriptionModalOpen(false);
+      showAlert(isPlayMonthlyUpgrade(plan) ? "🎉 You're on the Yearly plan now. Google Play credits the unused days of your monthly plan." : "🎉 Premium unlocked successfully via Google Play Billing!", "Purchase Successful", "success");
     } catch (err) {
       const errCode = err?.code || '';
       const errMsg = (err?.message || '').toLowerCase();
@@ -1560,13 +1599,14 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     }
   };
 
-  const executeRazorpayPremiumCheckout = async () => {
-    if (selectedBillingPeriod === 'lifetime') {
-      await executeLifetimeCheckout('lifetime');
+  const executeRazorpayPremiumCheckout = async (plan = selectedBillingPeriod) => {
+    if (plan === 'lifetime') {
+      // A Yearly subscriber gets the lower upgrade price while the offer runs
+      await executeLifetimeCheckout(lifetimeOffer?.canUpgrade ? 'upgrade' : 'lifetime');
       return;
     }
     if (Capacitor.isNativePlatform()) {
-      await executeMobileNativeIAP();
+      await executeMobileNativeIAP(plan);
       return;
     }
     if (isGuest) {
@@ -1592,7 +1632,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
           'Authorization': `Bearer ${idToken}`
         },
         body: JSON.stringify({
-          planTier: selectedBillingPeriod,
+          planTier: plan,
           userUid: user.uid
         })
       });
@@ -1607,7 +1647,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
             'Authorization': `Bearer ${idToken}`
           },
           body: JSON.stringify({
-            planTier: selectedBillingPeriod,
+            planTier: plan,
             userUid: user.uid
           })
         });
@@ -1639,13 +1679,13 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         key: "rzp_live_U9CDbhS30yj42f", // Your active live production Key ID
         subscription_id: subscriptionId, // 📌 Using the Subscription ID strictly creates the recurring AutoPay mandate
         name: "Monthly Planner Premium",
-        description: `Automated Recurring ${selectedBillingPeriod === 'monthly' ? 'Monthly' : 'Yearly'} Pass Mandate`,
+        description: `Automated Recurring ${plan === 'monthly' ? 'Monthly' : 'Yearly'} Pass Mandate`,
         image: "/logo.png",
 
         notes: {
           firebase_user_uid: user.uid,
           customer_email: user.email || "unknown_email",
-          billing_period: selectedBillingPeriod
+          billing_period: plan
         },
         prefill: {
           name: userDataProfile.username || "Planner User",
@@ -2048,6 +2088,22 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   const lifetimeWasLabel = showInrLaunchOffer && lifetimeOffer?.wasInr ? `₹${lifetimeOffer.wasInr}` : null;
   const lifetimeFlag = lifetimeOffer?.foundingOpen ? `Early bird · ${lifetimeOffer.foundingLeft} left` : 'Pay once';
 
+  // ---- Paying subscribers: which plans they can move to ----
+  // Their current paid plan ('' for free, trial, lifetime or complimentary users)
+  const paidPlanTier = isPremium && !isTrialUser && (subscriptionDetails.planTier === 'monthly' || subscriptionDetails.planTier === 'yearly') ? subscriptionDetails.planTier : '';
+  const billedByPlay = subscriptionDetails.paymentProvider === 'google_play';
+  // Monthly -> Yearly has to go through the store that bills the monthly plan (Play in the app,
+  // Razorpay on the website); buying through the other one would leave both plans renewing.
+  const canSwitchToYearlyHere = paidPlanTier === 'monthly' && (billedByPlay ? isNativeApp : !isNativeApp);
+  const upgradeOptions = paidPlanTier === 'monthly' ? [
+    ...(canSwitchToYearlyHere ? [{ id: 'yearly', name: 'Yearly', price: priceYearlyLabel, per: '/ year', save: showInrLaunchOffer ? 'Save 83%' : null, flag: 'Best value' }] : []),
+    ...(lifetimePriceLabel ? [{ id: 'lifetime', name: 'Lifetime', price: lifetimePriceLabel, per: 'once', save: 'Premium forever', flag: lifetimeOffer?.foundingOpen ? 'Early bird' : null }] : []),
+  ] : [];
+  const upgradePick = upgradeOptions.find(o => o.id === upgradeChoice) || upgradeOptions[0] || null;
+  const yearlySwitchNote = paidPlanTier === 'monthly' && !canSwitchToYearlyHere
+    ? (billedByPlay ? 'To switch to Yearly, open the Monthly Planner app on your Android phone, where your plan is billed by Google Play.' : 'To switch to Yearly, open monthlyplanner.fireapps.in in a browser, where your plan is billed.')
+    : '';
+
   // ---- Achievement badges (computed from the selected month + profile stats) ----
   const dailyFrequencyGoals = safeGoals.filter(g => g.frequencyType === 'daily');
   let perfectDayCount = 0;
@@ -2089,11 +2145,12 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     { id: 'reflective_mind', group: 'Habits & reflection', name: 'Reflective Mind', description: 'Write 5 notes on missed days this month', icon: '📝', color: '#64748b', value: reflectionNotesCount, target: 5 },
     { id: 'task_tamer', group: 'Habits & reflection', name: 'Task Tamer', description: 'Finish 10 daily tasks within 7 days', icon: '✅', color: '#10b981', value: tasksDoneThisWeek, target: 10 },
     // Levels
-    { id: 'rising_star', group: 'Levels', name: 'Rising Star', description: 'Reach Level 3', icon: '✨', color: '#f59e0b', value: currentLevelValue, target: 3, unit: 'lvl' },
-    { id: 'seasoned_pro', group: 'Levels', name: 'Seasoned Pro', description: 'Reach Level 5', icon: '🧭', color: '#0ea5e9', value: currentLevelValue, target: 5, unit: 'lvl' },
-    { id: 'legend', group: 'Levels', name: 'Legend', description: 'Reach Level 10', icon: '🏆', color: '#f48c24', value: currentLevelValue, target: 10, unit: 'lvl' },
+    { id: 'rising_star', group: 'Levels', name: 'Rising Star', description: 'Reach Level 3', icon: '✨', color: '#f59e0b', value: currentLevelValue, target: 3, unit: 'lvl', xpTarget: 400 },
+    { id: 'seasoned_pro', group: 'Levels', name: 'Seasoned Pro', description: 'Reach Level 5', icon: '🧭', color: '#0ea5e9', value: currentLevelValue, target: 5, unit: 'lvl', xpTarget: 1600 },
+    { id: 'legend', group: 'Levels', name: 'Legend', description: 'Reach Level 10', icon: '🏆', color: '#f48c24', value: currentLevelValue, target: 10, unit: 'lvl', xpTarget: 8100 },
   ];
-  const badgesList = badgeDefs.map(b => ({ ...b, isUnlocked: b.value >= b.target, pct: Math.min(100, Math.round((Math.max(0, b.value) / b.target) * 100)) }));
+  // Level badges fill by XP towards the level's XP (everyone starts at Level 1, so counting levels would show a bar at 0 XP)
+  const badgesList = badgeDefs.map(b => ({ ...b, isUnlocked: b.value >= b.target, pct: Math.min(100, Math.round((Math.max(0, b.xpTarget ? (xp || 0) : b.value) / (b.xpTarget || b.target)) * 100)) }));
   const unlockedBadgeCount = badgesList.filter(b => b.isUnlocked).length;
   const badgeGroups = [...new Set(badgesList.map(b => b.group))];
   const formatBadgeProgress = (b) => b.unit === '%' ? `${Math.min(b.value, b.target)}% / ${b.target}%` : b.unit === 'lvl' ? `Level ${Math.min(b.value, b.target)} / ${b.target}` : `${Math.min(b.value, b.target)} / ${b.target}`;
@@ -2149,14 +2206,19 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         const monthlyPriceLabel = priceMonthlyLabel;
         const yearlyPriceLabel = priceYearlyLabel;
         const busy = isLoading || restoringPurchases;
-        const plans = [
+        let plans = [
           { id: 'monthly', name: 'Monthly', was: showInrLaunchOffer ? '₹79' : null, price: monthlyPriceLabel, per: '/ month', save: showInrLaunchOffer ? 'Save 75%' : null },
           { id: 'yearly', name: 'Yearly', was: showInrLaunchOffer ? '₹799' : null, price: yearlyPriceLabel, per: '/ year', save: showInrLaunchOffer ? 'Save 83%' : null, flag: 'Best value' },
         ];
         if (lifetimePriceLabel) {
-          plans.push({ id: 'lifetime', name: 'Lifetime', was: lifetimeWasLabel, price: lifetimePriceLabel, per: 'once', save: 'Premium forever', flag: lifetimeFlag, wide: true });
+          const upgradePrice = lifetimeOffer?.canUpgrade ? lifetimeUpgradeLabel : null;
+          plans.push({ id: 'lifetime', name: 'Lifetime', was: upgradePrice ? lifetimePriceLabel : lifetimeWasLabel, price: upgradePrice || lifetimePriceLabel, per: 'once', save: 'Premium forever', flag: lifetimeFlag, wide: true });
         }
+        // A subscriber never sees their own plan again: Monthly sees Yearly + Lifetime, Yearly sees Lifetime
+        if (paidPlanTier === 'monthly') plans = plans.filter(p => p.id === 'lifetime' || (p.id === 'yearly' && canSwitchToYearlyHere));
+        else if (paidPlanTier === 'yearly') plans = plans.filter(p => p.id === 'lifetime');
         const selectedPlan = plans.find(p => p.id === selectedBillingPeriod) || plans[0];
+        if (!selectedPlan) return null;
         const benefits = [
           { icon: PW_ICONS.infinity, title: 'Unlimited habits', sub: 'Track as many routines as you like, every month.' },
           { icon: PW_ICONS.chart, title: 'Advanced charts & trends', sub: 'Weekly pace, streaks and progress at a glance.' },
@@ -2215,10 +2277,10 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
               </div>
 
               <footer className="pw-actions">
-                <button type="button" className="pw-cta" onClick={executeRazorpayPremiumCheckout} disabled={busy}>
-                  {isLoading ? '⏳ Opening checkout…' : `Get Premium · ${selectedPlan.price} ${selectedPlan.per}`}
+                <button type="button" className="pw-cta" onClick={() => executeRazorpayPremiumCheckout(selectedPlan.id)} disabled={busy || !selectedPlan}>
+                  {isLoading ? '⏳ Opening checkout…' : `${paidPlanTier ? (selectedPlan.id === 'lifetime' ? 'Upgrade to Lifetime' : 'Switch to Yearly') : 'Get Premium'} · ${selectedPlan.price} ${selectedPlan.per}`}
                 </button>
-                {!trialActivationDate && (
+                {!trialActivationDate && !paidPlanTier && !subscriptionDetails.planTier && (
                   <button type="button" className="pw-trial" onClick={handleActivateTrial} disabled={busy}>
                     🎁 Try it free for 3 days
                   </button>
@@ -2230,7 +2292,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                     </button>
                   )}
                   <button type="button" className="pw-link" onClick={() => setIsPaywallOpen(false)}>
-                    Continue with free plan
+                    {paidPlanTier ? 'Not now' : 'Continue with free plan'}
                   </button>
                 </div>
               </footer>
@@ -2612,7 +2674,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                       ))}
                     </div>
                     <button type="button" className="sub-btn sub-btn-primary"
-                      onClick={() => { setIsSubscriptionModalOpen(false); executeRazorpayPremiumCheckout(); }}>
+                      onClick={() => { setIsSubscriptionModalOpen(false); executeRazorpayPremiumCheckout(selectedBillingPeriod); }}>
                       {selectedBillingPeriod === 'lifetime' ? `Get Lifetime · ${lifetimePriceLabel || ''} once` : `Subscribe · ${selectedBillingPeriod === 'yearly' ? priceYearlyLabel : priceMonthlyLabel}`}
                     </button>
                   </section>
@@ -2658,7 +2720,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                         <strong>Auto-renewal is off.</strong> Premium stays active until {getPremiumEndDate()} and you won't be charged again.
                         {subscriptionDetails.paymentProvider === 'google_play'
                           ? ' Resubscribe in Google Play before then to keep Premium without a break.'
-                          : ' You can subscribe again once this date has passed.'}
+                          : paidPlanTier === 'monthly' ? ' You can still move to a longer plan below.' : ' You can subscribe again once this date has passed.'}
                       </div>
                     )}
                     {subscriptionDetails.cancelAtCycleEnd && subscriptionDetails.paymentProvider === 'google_play' && (
@@ -2668,16 +2730,51 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                     )}
                   </section>
 
-                  {subscriptionDetails.planTier === 'monthly' && !subscriptionDetails.cancelAtCycleEnd && (
+                  {paidPlanTier === 'monthly' && (upgradePick || yearlySwitchNote) && (
+                    <section className="sub-card">
+                      <div className="sub-card-head"><h4>Upgrade your plan</h4></div>
+                      {upgradeOptions.length > 0 && (
+                        <div className="sub-plan-picker" role="radiogroup" aria-label="Choose a plan to upgrade to">
+                          {upgradeOptions.map(p => (
+                            <button key={p.id} type="button" role="radio" aria-checked={upgradePick?.id === p.id}
+                              className={`sub-plan-option ${upgradePick?.id === p.id ? 'is-selected' : ''}`}
+                              onClick={() => setUpgradeChoice(p.id)}>
+                              <span className="sub-plan-option-name">{p.name}{p.flag && <em>{p.flag}</em>}</span>
+                              <span className="sub-plan-option-price">{p.price}<small> {p.per}</small></span>
+                              {p.save && <span className="sub-plan-option-save">{p.save}</span>}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {upgradePick && (
+                        <p className="sub-note">{upgradePick.id === 'lifetime'
+                          ? 'Pay once and keep Premium forever. We stop your monthly plan for you, so you are never charged for it again.'
+                          : billedByPlay
+                            ? (subscriptionDetails.cancelAtCycleEnd
+                              ? 'Starts your Yearly plan now. Your cancelled monthly plan will not renew.'
+                              : 'Google Play swaps your monthly plan for Yearly straight away and credits the days you have already paid for.')
+                            : 'Starts your Yearly plan now. Your monthly plan is stopped as soon as the yearly payment goes through.'}</p>
+                      )}
+                      {yearlySwitchNote && <p className="sub-note">{yearlySwitchNote}</p>}
+                      {upgradePick && (
+                        <button type="button" className="sub-btn sub-btn-primary" disabled={isLoading}
+                          onClick={() => { if (upgradePick.id === 'yearly' && !isNativeApp) setIsSubscriptionModalOpen(false); executeRazorpayPremiumCheckout(upgradePick.id); }}>
+                          {isLoading ? 'Opening checkout…' : upgradePick.id === 'lifetime' ? `Get Lifetime · ${upgradePick.price} once` : `Switch to Yearly · ${upgradePick.price} / year`}
+                        </button>
+                      )}
+                    </section>
+                  )}
+
+                  {paidPlanTier === 'yearly' && !lifetimeUpgradeLabel && lifetimePriceLabel && (
                     <section className="sub-card sub-upsell">
                       <div className="sub-upsell-body">
-                        <span className="sub-upsell-tag">Best value</span>
-                        <h4>Switch to Yearly</h4>
-                        <p>One payment of <strong>{priceYearlyLabel}</strong> a year{showInrLaunchOffer ? ' — that’s 83% off the regular price' : ''}, instead of paying every month.</p>
+                        <span className="sub-upsell-tag">Pay once</span>
+                        <h4>Go Lifetime for {lifetimePriceLabel}</h4>
+                        <p>Pay once and keep Premium forever. We stop your Yearly renewal for you, so you are never charged again.</p>
                       </div>
-                      <button type="button" className="sub-btn sub-btn-outline"
-                        onClick={() => { setIsSubscriptionModalOpen(false); setSelectedBillingPeriod('yearly'); triggerPremiumBlockGate("Transition to the Yearly Pass for maximum benefits."); }}>
-                        See yearly plan
+                      <button type="button" className="sub-btn sub-btn-outline" disabled={isLoading}
+                        onClick={() => executeLifetimeCheckout('lifetime')}>
+                        {isLoading ? 'Opening checkout…' : `Get Lifetime · ${lifetimePriceLabel} once`}
                       </button>
                     </section>
                   )}
@@ -2730,7 +2827,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
 
                   <div className="sub-footer-actions">
                     <button type="button" className="sub-btn sub-btn-ghost" onClick={() => setIsSubscriptionModalOpen(false)}>Close</button>
-                    {!subscriptionDetails.cancelAtCycleEnd && subscriptionDetails.planTier !== 'lifetime' && (
+                    {paidPlanTier && !subscriptionDetails.cancelAtCycleEnd && (
                       <button type="button" className="sub-btn sub-btn-danger" onClick={handleCancelSubscription} disabled={cancellingSubscription}>
                         {cancellingSubscription ? 'Cancelling…' : subscriptionDetails.paymentProvider === 'google_play' ? 'Cancel in Google Play' : 'Cancel subscription'}
                       </button>
