@@ -172,5 +172,15 @@
     "playTrack": "internal",
     "status": "built",
     "timestamp": "2026-12-13T14:41:20.012Z"
+  },
+  {
+    "versionName": "1.0.21",
+    "versionCode": 22,
+    "notes": "Yearly upgrade for every monthly subscriber; server stops the old plan when the billing system changes (Razorpay <-> Google Play).",
+    "fileName": "app-release.aab",
+    "fileSize": "6.65 MB",
+    "playTrack": "internal",
+    "status": "built",
+    "timestamp": "2026-12-13T15:09:09.729Z"
   }
 ]

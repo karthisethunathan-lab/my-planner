@@ -2092,17 +2092,15 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   // Their current paid plan ('' for free, trial, lifetime or complimentary users)
   const paidPlanTier = isPremium && !isTrialUser && (subscriptionDetails.planTier === 'monthly' || subscriptionDetails.planTier === 'yearly') ? subscriptionDetails.planTier : '';
   const billedByPlay = subscriptionDetails.paymentProvider === 'google_play';
-  // Monthly -> Yearly has to go through the store that bills the monthly plan (Play in the app,
-  // Razorpay on the website); buying through the other one would leave both plans renewing.
-  const canSwitchToYearlyHere = paidPlanTier === 'monthly' && (billedByPlay ? isNativeApp : !isNativeApp);
+  // Monthly -> Yearly works everywhere: the app buys Yearly through Google Play, the website through
+  // Razorpay. When that is a different system from the monthly plan, the server stops the old plan.
+  const canSwitchToYearlyHere = paidPlanTier === 'monthly';
+  const switchesBillingSystem = billedByPlay !== isNativeApp;
   const upgradeOptions = paidPlanTier === 'monthly' ? [
     ...(canSwitchToYearlyHere ? [{ id: 'yearly', name: 'Yearly', price: priceYearlyLabel, per: '/ year', save: showInrLaunchOffer ? 'Save 83%' : null, flag: 'Best value' }] : []),
     ...(lifetimePriceLabel ? [{ id: 'lifetime', name: 'Lifetime', price: lifetimePriceLabel, per: 'once', save: 'Premium forever', flag: lifetimeOffer?.foundingOpen ? 'Early bird' : null }] : []),
   ] : [];
   const upgradePick = upgradeOptions.find(o => o.id === upgradeChoice) || upgradeOptions[0] || null;
-  const yearlySwitchNote = paidPlanTier === 'monthly' && !canSwitchToYearlyHere
-    ? (billedByPlay ? 'To switch to Yearly, open the Monthly Planner app on your Android phone, where your plan is billed by Google Play.' : 'To switch to Yearly, open monthlyplanner.fireapps.in in a browser, where your plan is billed.')
-    : '';
 
   // ---- Achievement badges (computed from the selected month + profile stats) ----
   const dailyFrequencyGoals = safeGoals.filter(g => g.frequencyType === 'daily');
@@ -2730,7 +2728,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                     )}
                   </section>
 
-                  {paidPlanTier === 'monthly' && (upgradePick || yearlySwitchNote) && (
+                  {paidPlanTier === 'monthly' && upgradePick && (
                     <section className="sub-card">
                       <div className="sub-card-head"><h4>Upgrade your plan</h4></div>
                       {upgradeOptions.length > 0 && (
@@ -2749,13 +2747,14 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
                       {upgradePick && (
                         <p className="sub-note">{upgradePick.id === 'lifetime'
                           ? 'Pay once and keep Premium forever. We stop your monthly plan for you, so you are never charged for it again.'
+                          : switchesBillingSystem
+                            ? `Starts your Yearly plan now through ${isNativeApp ? 'Google Play' : 'Razorpay'}. We stop your monthly ${billedByPlay ? 'Google Play' : 'Razorpay'} plan for you, so you are never charged for both.`
                           : billedByPlay
                             ? (subscriptionDetails.cancelAtCycleEnd
                               ? 'Starts your Yearly plan now. Your cancelled monthly plan will not renew.'
                               : 'Google Play swaps your monthly plan for Yearly straight away and credits the days you have already paid for.')
                             : 'Starts your Yearly plan now. Your monthly plan is stopped as soon as the yearly payment goes through.'}</p>
                       )}
-                      {yearlySwitchNote && <p className="sub-note">{yearlySwitchNote}</p>}
                       {upgradePick && (
                         <button type="button" className="sub-btn sub-btn-primary" disabled={isLoading}
                           onClick={() => { if (upgradePick.id === 'yearly' && !isNativeApp) setIsSubscriptionModalOpen(false); executeRazorpayPremiumCheckout(upgradePick.id); }}>

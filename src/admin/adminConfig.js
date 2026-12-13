@@ -6,6 +6,6 @@ export const ADMIN_CONFIG = {
   playConsoleAppId: 'com.fireapps.monthlyplanner',
   playConsoleReleaseUrl: 'https://play.google.com/console/u/0/developers/app/production',
   supportEmail: 'admin@fireapps.in',
-  appVersion: '1.0.20',
-  appBuildCode: 21
+  appVersion: '1.0.21',
+  appBuildCode: 22
 };

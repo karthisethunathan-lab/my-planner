@@ -115,7 +115,7 @@ exports.createSubscription = onRequest({
     }
 });
 
-exports.razorpayWebhook = onRequest({ cors: false, secrets: [RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET] }, async (req, res) => {
+exports.razorpayWebhook = onRequest({ cors: false, secrets: [RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET, PLAY_SERVICE_ACCOUNT_JSON] }, async (req, res) => {
     if (req.method !== "POST") {
         return res.status(405).send("Method Not Allowed");
     }
@@ -162,6 +162,11 @@ exports.razorpayWebhook = onRequest({ cors: false, secrets: [RAZORPAY_KEY_SECRET
                 const currentSnap = await userDocRef.get();
                 if (currentSnap.exists && lifetime.isLifetime(currentSnap.data())) {
                     console.log(`Ignoring ${event} for ${subscriptionObj.id}; user ${userUid} has Lifetime Premium`);
+                    return res.status(200).send("OK");
+                }
+                // Moved to a Google Play plan: we stopped this Razorpay plan ourselves, Premium continues on Play
+                if (currentSnap.exists && currentSnap.data().paymentProvider === "google_play") {
+                    console.log(`Ignoring ${event} for ${subscriptionObj.id}; user ${userUid} is now billed by Google Play`);
                     return res.status(200).send("OK");
                 }
                 const currentSubId = currentSnap.exists ? currentSnap.data().razorpaySubscriptionId : null;
@@ -218,6 +223,18 @@ exports.razorpayWebhook = onRequest({ cors: false, secrets: [RAZORPAY_KEY_SECRET
                                 console.error(`Failed to cancel old subscription ${oldSubscriptionId}:`, cancelErr);
                             }
                         }
+
+                        // Moving from a Google Play plan to this Razorpay plan: stop the Play plan so it can't renew too
+                        const oldProvider = userData.paymentProvider || (userData.playPurchaseToken ? "google_play" : "");
+                        if (userData.isPremium && oldProvider === "google_play" && userData.playPurchaseToken && userData.playProductId
+                            && (oldPlanTier === "monthly" || oldPlanTier === "yearly")) {
+                            try {
+                                await require("./admin/playService").cancelPlaySubscription(userData.playProductId, userData.playPurchaseToken);
+                                console.log(`User ${userUid} moved from Google Play to Razorpay; Play ${userData.playProductId} cancelled`);
+                            } catch (playErr) {
+                                console.error(`Failed to cancel Play subscription for ${userUid}:`, playErr.message || playErr);
+                            }
+                        }
                     }
                 } catch (readErr) {
                     console.error("Error reading user profile for upgrade check:", readErr);
@@ -230,7 +247,8 @@ exports.razorpayWebhook = onRequest({ cors: false, secrets: [RAZORPAY_KEY_SECRET
                     razorpaySubscriptionId: subscriptionObj.id,
                     subscriptionStatus: subscriptionObj.status,
                     premiumActivationDate: new Date().toISOString(),
-                    cancelAtCycleEnd: false
+                    cancelAtCycleEnd: false,
+                    paymentProvider: "razorpay"
                 });
 
                 console.log(`Updated premium status to TRUE (${planTier}) for user: ${userUid}`);
@@ -402,6 +420,20 @@ exports.verifyPlaySubscription = onRequest({
         const currentData = currentSnap.exists ? currentSnap.data() : {};
         const isSamePurchase = currentData.playPurchaseToken === purchaseToken && currentData.premiumActivationDate;
 
+        // Moving from a website (Razorpay) plan to Google Play: stop the Razorpay plan so it can't renew too
+        const oldProvider = currentData.paymentProvider || (currentData.playPurchaseToken ? "google_play" : (currentData.razorpaySubscriptionId ? "razorpay" : ""));
+        const extra = {};
+        if (!isSamePurchase && currentData.isPremium === true && oldProvider === "razorpay" && currentData.razorpaySubscriptionId
+            && (currentData.premiumPlanTier === "monthly" || currentData.premiumPlanTier === "yearly")) {
+            try {
+                await getRazorpayClient().subscriptions.cancel(currentData.razorpaySubscriptionId, false);
+                console.log(`User ${uid} moved from Razorpay to Google Play; ${currentData.razorpaySubscriptionId} cancelled`);
+            } catch (rzpErr) {
+                console.error(`Failed to cancel Razorpay subscription for ${uid}:`, rzpErr.message || rzpErr.error?.description || rzpErr);
+            }
+            extra.previousRazorpaySubscriptionId = currentData.razorpaySubscriptionId;
+        }
+
         await db.collection("users").doc(uid).set({
             isPremium: true,
             premiumPlanTier: planTier,
@@ -412,7 +444,8 @@ exports.verifyPlaySubscription = onRequest({
             playProductId: resolvedProductId,
             playExpiryTime: verification.expiryTime || "",
             cancelAtCycleEnd: Boolean(verification.cancelAtCycleEnd),
-            paymentProvider: "google_play"
+            paymentProvider: "google_play",
+            ...extra
         }, { merge: true });
 
         return res.status(200).json({
