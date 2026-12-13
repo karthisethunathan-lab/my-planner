@@ -4,7 +4,8 @@ import { getAnalytics } from "firebase/analytics";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
 import { getFunctions } from "firebase/functions";
-import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
+import { initializeAppCheck, ReCaptchaEnterpriseProvider, CustomProvider } from "firebase/app-check";
+import { FirebaseAppCheck } from "@capacitor-firebase/app-check";
 import { Capacitor } from "@capacitor/core";
 // TODO: Add SDKs for Firebase products that you want to use
 // https://firebase.google.com/docs/web/setup#available-libraries
@@ -25,21 +26,43 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 getAnalytics(app);
 
-// App Check: proves requests come from our real website (reCAPTCHA Enterprise, invisible).
-// Website only: the Android app will use Play Integrity through a native plugin instead.
-// Skipped on the local dev server, where reCAPTCHA cannot vouch for localhost.
+// App Check: proves requests come from our real website or our real Android app.
+// - Website: reCAPTCHA Enterprise (invisible). Skipped on the local dev server, where
+//   reCAPTCHA cannot vouch for localhost.
+// - Android: Play Integrity, through the native @capacitor-firebase/app-check plugin.
+//   The web layer inside the app asks the native side for each token.
 // Tokens are fetched only when a Firebase request needs one (no auto-refresh), so
 // visitors who never sign in, such as ad traffic on /premium, cost no reCAPTCHA checks.
+// If App Check fails, requests still go out without a token (fine while unenforced).
 const APP_CHECK_SITE_KEY = "6LfJfUUuAAAAADRP2P7IOSbl6SqrnIfRhvRMCjfk";
-if (!Capacitor.isNativePlatform() && !import.meta.env.DEV) {
-  try {
+try {
+  if (Capacitor.isNativePlatform()) {
+    let nativeReady = null;
+    const startNative = () => {
+      nativeReady = nativeReady || FirebaseAppCheck.initialize({ isTokenAutoRefreshEnabled: true }).catch((e) => {
+        nativeReady = null;
+        throw e;
+      });
+      return nativeReady;
+    };
+    initializeAppCheck(app, {
+      provider: new CustomProvider({
+        getToken: async () => {
+          await startNative();
+          const { token, expireTimeMillis } = await FirebaseAppCheck.getToken();
+          return { token, expireTimeMillis: expireTimeMillis || Date.now() + 30 * 60 * 1000 };
+        },
+      }),
+      isTokenAutoRefreshEnabled: false,
+    });
+  } else if (!import.meta.env.DEV) {
     initializeAppCheck(app, {
       provider: new ReCaptchaEnterpriseProvider(APP_CHECK_SITE_KEY),
       isTokenAutoRefreshEnabled: false,
     });
-  } catch (e) {
-    console.warn("App Check not started:", e?.message || e);
   }
+} catch (e) {
+  console.warn("App Check not started:", e?.message || e);
 }
 
 export const db = initializeFirestore(app, {

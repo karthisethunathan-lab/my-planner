@@ -151,5 +151,16 @@
     "status": "built",
     "timestamp": "2026-12-12T15:06:34.348Z",
     "promotedToProductionAt": "2026-12-12T15:53:53.627Z"
+  },
+  {
+    "versionName": "1.0.19",
+    "versionCode": 20,
+    "notes": "App Check with Play Integrity (monitor only).",
+    "fileName": "app-release.aab",
+    "fileSize": "6.59 MB",
+    "playTrack": "internal, production",
+    "status": "built",
+    "timestamp": "2026-12-12T16:03:25.157Z",
+    "promotedToProductionAt": "2026-12-13T08:03:05.598Z"
   }
 ]
