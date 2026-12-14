@@ -33,6 +33,11 @@ public class HabitWidgetProvider extends AppWidgetProvider {
     public static final String EXTRA_DAY = "extra_day";
     public static final String PREFS_NAME = "MonthlyPlannerWidgetPrefs";
 
+    /** The app's theme as last synced; dark until the app has synced once (the original look). */
+    public static boolean isDark(Context context) {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean("dark_mode", true);
+    }
+
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
         for (int appWidgetId : appWidgetIds) {
@@ -74,10 +79,27 @@ public class HabitWidgetProvider extends AppWidgetProvider {
         );
         views.setPendingIntentTemplate(R.id.widget_habit_list, clickPendingIntent);
 
+        applyTheme(context, views);
+
         // Update progress bar & label
         updateProgressSummary(context, views);
 
         appWidgetManager.updateAppWidget(appWidgetId, views);
+    }
+
+    /** Colours the widget to match the app's light or dark theme. */
+    private static void applyTheme(Context context, RemoteViews views) {
+        boolean dark = isDark(context);
+        views.setInt(R.id.widget_root, "setBackgroundResource", dark ? R.drawable.widget_bg : R.drawable.widget_bg_light);
+        views.setInt(R.id.widget_open_app_btn, "setBackgroundResource", dark ? R.drawable.widget_item_bg : R.drawable.widget_item_bg_light);
+        views.setTextColor(R.id.widget_app_title, dark ? 0xFF4FB3C4 : 0xFF207585);
+        views.setTextColor(R.id.widget_open_app_btn, dark ? 0xFF4FB3C4 : 0xFF207585);
+        views.setTextColor(R.id.widget_date_text, dark ? 0xFFF8FAFC : 0xFF0F172A);
+        views.setTextColor(R.id.widget_progress_text, dark ? 0xFF94A3B8 : 0xFF64748B);
+        views.setTextColor(R.id.widget_progress_pct, dark ? 0xFF10B981 : 0xFF059669);
+        views.setTextColor(R.id.widget_empty_view, dark ? 0xFF94A3B8 : 0xFF64748B);
+        views.setViewVisibility(R.id.widget_progress_bar, dark ? android.view.View.VISIBLE : android.view.View.GONE);
+        views.setViewVisibility(R.id.widget_progress_bar_light, dark ? android.view.View.GONE : android.view.View.VISIBLE);
     }
 
     public static void updateProgressSummary(Context context, RemoteViews views) {
@@ -112,6 +134,7 @@ public class HabitWidgetProvider extends AppWidgetProvider {
 
         int pct = (totalHabits > 0) ? (checkedHabits * 100 / totalHabits) : 0;
         views.setProgressBar(R.id.widget_progress_bar, 100, pct, false);
+        views.setProgressBar(R.id.widget_progress_bar_light, 100, pct, false);
         views.setTextViewText(R.id.widget_progress_text, checkedHabits + " of " + totalHabits + " habits done");
         views.setTextViewText(R.id.widget_progress_pct, pct + "%");
     }

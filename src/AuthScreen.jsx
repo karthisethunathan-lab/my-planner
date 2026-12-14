@@ -158,8 +158,14 @@ const AuthScreen = ({ onContinueAsGuest, initialIsSignUp }) => {
         });
       }
 
+      // A dropped or missing connection (e.g. "unexpected end of stream" from the native sign-in)
+      const isNetworkError = error.code === 'auth/network-request-failed' ||
+        /network|unexpected end of stream|timeout|timed out|unable to resolve host|failed to connect|connection (reset|refused|abort)/i.test(msg);
+
       if (error.code === 'auth/unauthorized-domain') {
         setErrorMessage('Domain not authorized. Please add this domain to Firebase Console > Authentication > Settings > Authorized domains.');
+      } else if (isNetworkError) {
+        setErrorMessage("Couldn't reach Google. Check your internet connection and tap Sign in with Google again.");
       } else if (!isUserCancellation) {
         setErrorMessage(error.message || 'Google Sign-In failed. Please try again.');
       }

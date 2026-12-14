@@ -282,5 +282,6 @@
 }
 .sb-reminder-time-value { font-weight: 700; color: #207585; }
 .sb-root.dark .sb-reminder-time-value { color: #5fc4d4; }
+.sb-reminder-time select { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
 .sb-reminder-time input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
 .sb-reminder-note { margin: 0 0 8px 34px; font-size: 12px; color: var(--sb-muted); }

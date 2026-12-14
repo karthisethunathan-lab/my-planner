@@ -70,6 +70,17 @@
             android:progress="0"
             android:progressDrawable="@drawable/widget_progress_bg" />
 
+        <!-- Same bar for the light theme; the provider shows one of the two -->
+        <ProgressBar
+            android:id="@+id/widget_progress_bar_light"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="5dp"
+            android:max="100"
+            android:progress="0"
+            android:progressDrawable="@drawable/widget_progress_bg_light"
+            android:visibility="gone" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

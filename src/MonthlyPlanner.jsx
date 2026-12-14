@@ -25,9 +25,29 @@ import { syncHabitsToNativeWidget, checkAndSyncPendingWidgetToggles } from './wi
 import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { reminderSupported, scheduleDailyReminders } from './services/dailyReminder';
+import { scheduleWaterReminders } from './services/waterReminder';
 import { NativePurchases, PURCHASE_TYPE } from '@capgo/native-purchases';
 import { reportCrash } from './services/crashTelemetry';
 import { runBackHandlers } from './services/backStack';
+
+/**
+ * Habits still open today, as the planner shows them: every habit the user can tick (free plan:
+ * the first 4) that is not ticked or given a reason today, except an alternate-day habit ticked
+ * yesterday, and a weekly or monthly habit whose target for this week or month is already met.
+ */
+function countOpenHabitsToday({ goals, progress, reasonNotes, isPremium, year, month, day }) {
+  const done = (id, d) => !!progress[`${year}-${month}-${id}-${d}`];
+  const ticksBetween = (id, from, to) => { let n = 0; for (let d = from; d <= to; d++) if (done(id, d)) n++; return n; };
+  return (goals || []).filter((g, index) => {
+    if (!isPremium && index >= 4) return false;
+    if (done(g.id, day) || (reasonNotes || {})[`${year}-${month}-${g.id}-${day}`]) return false;
+    const target = Number(g.frequencyValue) || 1;
+    if (g.frequencyType === 'alternate') return !done(g.id, day - 1);
+    if (g.frequencyType === 'weekly') { const start = Math.floor((day - 1) / 7) * 7 + 1; return ticksBetween(g.id, start, start + 6) < target; }
+    if (g.frequencyType === 'monthly') return ticksBetween(g.id, 1, 31) < target;
+    return true;
+  }).length;
+}
 
 class PlannerErrorBoundary extends React.Component {
   constructor(props) { super(props); this.state = { hasError: false, errorMessage: '' }; }
@@ -222,6 +242,8 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   const [mobileLayoutMode, setMobileLayoutMode] = useState('daily');
 
   const [isPremium, setIsPremium] = useState(false);
+  // True once the plan has been read, so the home screen widget never gets a guess
+  const [premiumKnown, setPremiumKnown] = useState(false);
   const [trialActivationDate, setTrialActivationDate] = useState(null);
   const [isTrialExpiredPopupOpen, setIsTrialExpiredPopupOpen] = useState(false);
   const [xp, setXp] = useState(0);
@@ -287,10 +309,10 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   useEffect(() => {
     const now = new Date();
     const isCurrentMonth = selectedYear === now.getFullYear() && selectedMonth === now.getMonth();
-    if (Capacitor.isNativePlatform() && !isLoading && isCurrentMonth) {
-      syncHabitsToNativeWidget(user, goals, progress);
+    if (Capacitor.isNativePlatform() && !isLoading && premiumKnown && isCurrentMonth) {
+      syncHabitsToNativeWidget(user, goals, progress, { isPremium, isDarkMode });
     }
-  }, [user, goals, progress, isLoading, selectedYear, selectedMonth]);
+  }, [user, goals, progress, isLoading, selectedYear, selectedMonth, isPremium, premiumKnown, isDarkMode]);
 
   // Check for and apply any habit toggles performed directly on the Android home screen widget
   useEffect(() => {
@@ -319,24 +341,22 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     }
   }, [user]);
 
-  // Daily reminder (Android): re-plan when today's ticks change. Today's open daily habits are only
+  // Daily reminder (Android): re-plan when today's ticks change. Today's open habits are only
   // known while the current month is on screen; otherwise the last known count for today is kept.
   useEffect(() => {
     if (!reminderSupported()) return undefined;
     const t = setTimeout(() => {
       const now = new Date();
       if (selectedYear !== now.getFullYear() || selectedMonth !== now.getMonth()) { scheduleDailyReminders(); return; }
-      const daily = (goals || []).filter(g => g.frequencyType === 'daily');
-      if (!daily.length) { scheduleDailyReminders(); return; }
-      const remainingToday = daily.filter(g => !progress[`${selectedYear}-${selectedMonth}-${g.id}-${now.getDate()}`]).length;
-      scheduleDailyReminders({ remainingToday });
+      scheduleDailyReminders({ remainingToday: countOpenHabitsToday({ goals, progress, reasonNotes, isPremium, year: selectedYear, month: selectedMonth, day: now.getDate() }) });
     }, 1500);
     return () => clearTimeout(t);
-  }, [goals, progress, selectedYear, selectedMonth]);
+  }, [goals, progress, reasonNotes, isPremium, selectedYear, selectedMonth]);
 
   // Coming back to the app moves the 14-day reminder window forward
   useEffect(() => {
     if (!reminderSupported()) return undefined;
+    scheduleWaterReminders(); // repeats daily on its own; this re-arms it after an app update
     const l = App.addListener('resume', () => scheduleDailyReminders());
     return () => { l.then(x => x.remove()).catch(() => {}); };
   }, []);
@@ -589,6 +609,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       const now = Date.now();
       const hasActiveTrial = parsedGuestTrialDate && (now - parsedGuestTrialDate.getTime() < 3 * 24 * 60 * 60 * 1000);
       setIsPremium(hasActiveTrial);
+      setPremiumKnown(true);
       setXpTracked(pData.xp || 0);
 
       const isTrialExpired = parsedGuestTrialDate && (now - parsedGuestTrialDate.getTime() >= 3 * 24 * 60 * 60 * 1000);
@@ -646,6 +667,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     setIsLoading(true);
 
     const unsubscribeProfile = onSnapshot(userProfileRef, (profileSnap) => {
+      setPremiumKnown(true);
       if (profileSnap.exists()) {
         // 'estimate' so a just-written serverTimestamp (trial start) isn't read as null
         const pData = profileSnap.data({ serverTimestamps: 'estimate' });
@@ -725,6 +747,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     }, (error) => {
       console.error("Profile state read validation failure:", error);
       setIsPremium(false);
+      setPremiumKnown(true);
       if (isDarkModeRef.current) {
         toggleTheme();
       }

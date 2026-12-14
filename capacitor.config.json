@@ -14,7 +14,7 @@
       ]
     },
     "SystemBars": {
-      "insetsHandling": "disable",
+      "insetsHandling": "native",
       "style": "DARK"
     },
     "PushNotifications": {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import './SidebarMenu.css';
 import { reminderSupported, getReminderSettings, setReminderSettings } from './services/dailyReminder';
+import { WATER_INTERVALS, getWaterSettings, setWaterSettings, waterSlots } from './services/waterReminder';
 import PlayStoreBadge from './PlayStoreBadge';
 
 // Small stroke icons (24px grid, currentColor) so the menu reads cleanly in both themes.
@@ -16,6 +17,7 @@ const icons = {
   badges: <Icon><circle cx="12" cy="9" r="6" /><path d="M8.5 14.5 7 22l5-3 5 3-1.5-7.5" /></Icon>,
   tasks: <Icon><path d="M9 11l3 3 8-8" /><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9" /></Icon>,
   crown: <Icon d="M3 7l4.5 4L12 4l4.5 7L21 7l-2 12H5L3 7z" />,
+  water: <Icon><path d="M12 2.7 6.3 8.9a7.6 7.6 0 1 0 11.4 0z" /><path d="M8.5 14a3.5 3.5 0 0 0 3.5 3.5" /></Icon>,
   bell: <Icon><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.7 21a2 2 0 0 1-3.4 0" /></Icon>,
   moon: <Icon d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />,
   admin: <Icon><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-4z" /><path d="M9 12l2 2 4-4" /></Icon>,
@@ -69,6 +71,53 @@ function ReminderSetting() {
           <span className="sb-reminder-time-value">{timeLabel(settings.time)}</span>
           <input type="time" value={settings.time} onChange={(e) => e.target.value && update({ time: e.target.value })} aria-label="Reminder time" />
         </label>
+      )}
+      {note && <p className="sb-reminder-note" role="status">{note}</p>}
+    </div>
+  );
+}
+
+const intervalLabel = (m) => (m < 60 ? `${m} min` : `${m / 60} hr${m === 60 ? '' : 's'}`);
+
+/** Water reminder switch, how often, and the hours it runs (Android only). Settings live on the phone. */
+function WaterReminderSetting() {
+  const [settings, setSettings] = useState(getWaterSettings);
+  const [note, setNote] = useState('');
+  const update = async (next) => {
+    const saved = await setWaterSettings(next).catch(() => null);
+    if (!saved) { setNote('Could not update the water reminder. Please try again.'); return; }
+    setSettings(saved);
+    setNote(next.enabled && !saved.enabled ? 'Allow notifications for Monthly Planner in your phone settings to get reminders.' : '');
+  };
+  const count = waterSlots(settings).length;
+  return (
+    <div className="sb-reminder">
+      <button type="button" className="sb-item sb-theme-toggle" role="switch" aria-checked={settings.enabled} onClick={() => update({ enabled: !settings.enabled })}>
+        <span className="sb-item-icon">{icons.water}</span>
+        <span className="sb-item-label">Water Reminder</span>
+        <span className={`sb-switch ${settings.enabled ? 'on' : ''}`} aria-hidden="true"><span className="sb-switch-knob" /></span>
+      </button>
+      {settings.enabled && (
+        <>
+          <label className="sb-reminder-time">
+            <span>Remind me every</span>
+            <span className="sb-reminder-time-value">{intervalLabel(settings.interval)}</span>
+            <select value={settings.interval} onChange={(e) => update({ interval: Number(e.target.value) })} aria-label="Water reminder interval">
+              {WATER_INTERVALS.map((m) => <option key={m} value={m}>{intervalLabel(m)}</option>)}
+            </select>
+          </label>
+          <label className="sb-reminder-time">
+            <span>From</span>
+            <span className="sb-reminder-time-value">{timeLabel(settings.start)}</span>
+            <input type="time" value={settings.start} onChange={(e) => e.target.value && update({ start: e.target.value })} aria-label="Water reminders start at" />
+          </label>
+          <label className="sb-reminder-time">
+            <span>Until</span>
+            <span className="sb-reminder-time-value">{timeLabel(settings.end)}</span>
+            <input type="time" value={settings.end} onChange={(e) => e.target.value && update({ end: e.target.value })} aria-label="Water reminders end at" />
+          </label>
+          <p className="sb-reminder-note">{count} reminder{count === 1 ? '' : 's'} a day</p>
+        </>
       )}
       {note && <p className="sb-reminder-note" role="status">{note}</p>}
     </div>
@@ -163,6 +212,7 @@ export default function SidebarMenu({
 
         <footer className="sb-footer">
           {reminderSupported() && <ReminderSetting />}
+          {reminderSupported() && <WaterReminderSetting />}
           <button type="button" className="sb-item sb-theme-toggle" role="switch" aria-checked={isDarkMode} onClick={onToggleTheme}>
             <span className="sb-item-icon">{icons.moon}</span>
             <span className="sb-item-label">Dark Mode</span>

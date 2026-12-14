@@ -100,6 +100,8 @@ class HabitRemoteViewsFactory implements RemoteViewsService.RemoteViewsFactory {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_habit_item);
 
         views.setTextViewText(R.id.widget_item_name, item.name);
+        boolean dark = HabitWidgetProvider.isDark(context);
+        views.setInt(R.id.widget_item_container, "setBackgroundResource", dark ? R.drawable.widget_item_bg : R.drawable.widget_item_bg_light);
 
         if (item.isChecked) {
             views.setImageViewResource(R.id.widget_item_checkbox, R.drawable.ic_widget_check);
@@ -107,7 +109,7 @@ class HabitRemoteViewsFactory implements RemoteViewsService.RemoteViewsFactory {
             views.setTextColor(R.id.widget_item_name, 0xFF94A3B8);
         } else {
             views.setImageViewResource(R.id.widget_item_checkbox, R.drawable.ic_widget_uncheck);
-            views.setTextColor(R.id.widget_item_name, 0xFFF8FAFC);
+            views.setTextColor(R.id.widget_item_name, dark ? 0xFFF8FAFC : 0xFF0F172A);
         }
 
         // Fill-in Intent for checkbox click

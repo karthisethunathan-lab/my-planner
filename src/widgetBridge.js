@@ -4,11 +4,16 @@ import { doc } from 'firebase/firestore';
 // Register the custom native HabitWidget plugin
 const HabitWidget = registerPlugin('HabitWidget');
 
+/** Habits a free user can tick in the planner; the rest are locked behind Premium. */
+export const FREE_HABIT_LIMIT = 4;
+
 /**
  * Pushes the latest habits and progress into the Android home screen widget's
  * SharedPreferences storage so the widget on the home screen updates immediately.
+ * The widget shows only the habits the user can tick in the app (the first 4 without
+ * Premium) and follows the app's light or dark theme.
  */
-export const syncHabitsToNativeWidget = async (user, goals = [], progress = {}) => {
+export const syncHabitsToNativeWidget = async (user, goals = [], progress = {}, { isPremium = false, isDarkMode = false } = {}) => {
   if (!Capacitor.isNativePlatform()) return;
 
   try {
@@ -28,6 +33,7 @@ export const syncHabitsToNativeWidget = async (user, goals = [], progress = {}) 
 
     const safeGoals = (goals || [])
       .filter(g => g && g.id)
+      .slice(0, isPremium ? undefined : FREE_HABIT_LIMIT)
       .map(g => ({
         id: String(g.id),
         name: String(g.name || 'Habit')
@@ -40,7 +46,8 @@ export const syncHabitsToNativeWidget = async (user, goals = [], progress = {}) 
       apiKey: "AIzaSyDy2bpHvn3FBeJxJVjxL5gtQ0hEFVMtqXk",
       projectId: "my-monthly-planner-ab3ab",
       goals: safeGoals,
-      progress: progress || {}
+      progress: progress || {},
+      darkMode: !!isDarkMode
     });
   } catch (err) {
     console.error('Error syncing to native Android widget:', err);

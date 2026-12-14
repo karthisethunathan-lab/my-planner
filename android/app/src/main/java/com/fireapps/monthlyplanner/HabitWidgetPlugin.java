@@ -33,6 +33,7 @@ public class HabitWidgetPlugin extends Plugin {
             String refreshToken = call.getString("refreshToken", "");
             String apiKey = call.getString("apiKey", "");
             String projectId = call.getString("projectId", "");
+            Boolean darkMode = call.getBoolean("darkMode");
 
             SharedPreferences prefs = context.getSharedPreferences(HabitWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
             SharedPreferences.Editor editor = prefs.edit();
@@ -58,6 +59,9 @@ public class HabitWidgetPlugin extends Plugin {
             }
             if (progress != null) {
                 editor.putString("progress_json", progress.toString());
+            }
+            if (darkMode != null) {
+                editor.putBoolean("dark_mode", darkMode);
             }
             editor.apply();
 

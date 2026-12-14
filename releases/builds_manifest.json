@@ -182,5 +182,15 @@
     "playTrack": "internal",
     "status": "built",
     "timestamp": "2026-12-13T15:09:09.729Z"
+  },
+  {
+    "versionName": "1.0.22",
+    "versionCode": 23,
+    "notes": "Status bar padding on every screen (SystemBars native insets), water reminder, daily reminder counts all open habits, widget light/dark theme and free-plan 4-habit limit.",
+    "fileName": "app-release.aab",
+    "fileSize": "6.65 MB",
+    "playTrack": "internal",
+    "status": "built",
+    "timestamp": "2026-12-14T15:12:03.044Z"
   }
 ]

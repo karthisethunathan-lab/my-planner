@@ -38,7 +38,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 14px;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px;
   background: var(--ip-surface);
   border-bottom: 1px solid var(--ip-border);
   flex-shrink: 0;
@@ -60,7 +60,7 @@
 .info-topbar-title { font-weight: 700; color: var(--ip-text); font-size: 15px; }
 
 .info-scroll { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
-.info-container { max-width: 760px; margin: 0 auto; padding: 24px 18px 40px; }
+.info-container { max-width: 760px; margin: 0 auto; padding: 24px 18px calc(40px + env(safe-area-inset-bottom, 0px)); }
 
 .info-hero {
   background: linear-gradient(135deg, #207585 0%, #185d6b 60%, #0f3f49 100%);
