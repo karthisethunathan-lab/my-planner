@@ -2178,6 +2178,11 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
 
   if (!user || isLoading) return <LoadingScreen message="Syncing your habits…" />;
 
+  // Premium, Manage Subscription and Add Habit open full-screen on phones. The page width alone is
+  // not enough: a phone browser zooms the page out when something is wider than the screen, and then
+  // reports a desktop-like width. The physical screen width does not change, so check that as well.
+  const useFullScreenSheets = Capacitor.isNativePlatform() || windowWidth <= 600 || (window.screen?.width || Infinity) <= 600;
+
   return (
     <div className={`planner-dashboard-wrapper ${isDarkMode ? 'dark-theme' : ''}`}>
       {isGuest && (
@@ -2223,7 +2228,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       )}
 
       {isPaywallOpen && (() => {
-        const isFullScreenSheet = windowWidth <= 600 || Capacitor.isNativePlatform();
+        const isFullScreenSheet = useFullScreenSheets;
         const monthlyPriceLabel = priceMonthlyLabel;
         const yearlyPriceLabel = priceYearlyLabel;
         const busy = isLoading || restoringPurchases;
@@ -2627,7 +2632,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         open={isGoalModalOpen}
         onClose={() => { setIsGoalModalOpen(false); setHabitSheetSuggestion(null); }}
         isDarkMode={isDarkMode}
-        fullScreen={windowWidth <= 600 || Capacitor.isNativePlatform()}
+        fullScreen={useFullScreenSheets}
         goals={safeGoals}
         daysInMonth={daysInMonth}
         monthLabel={`${months[selectedMonth]} ${selectedYear}`}
@@ -2638,7 +2643,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
 
       {isSubscriptionModalOpen && (
         <div
-          className={`pw-overlay ${(windowWidth <= 600 || Capacitor.isNativePlatform()) ? 'is-fullscreen' : ''} ${isDarkMode ? 'dark' : ''}`}
+          className={`pw-overlay ${useFullScreenSheets ? 'is-fullscreen' : ''} ${isDarkMode ? 'dark' : ''}`}
           onClick={() => setIsSubscriptionModalOpen(false)}
         >
           <div className="pw-sheet sub-sheet" role="dialog" aria-modal="true" aria-labelledby="sub-title" onClick={(e) => e.stopPropagation()}>

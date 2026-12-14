@@ -266,7 +266,28 @@
 .sb-play-text span { font-size: 12.5px; opacity: .7; }
 
 /* Daily reminder */
-.sb-reminder .sb-theme-toggle { margin-bottom: 0; }
+.sb-reminder { margin-bottom: 8px; }
+.sb-reminder-row { display: flex; align-items: center; gap: 2px; margin: 0 -8px; }
+.sb-footer .sb-reminder-row .sb-theme-toggle { flex: 1; min-width: 0; width: auto; margin: 0; }
+.sb-reminder-expand {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--sb-muted);
+  cursor: pointer;
+}
+.sb-reminder-expand:hover { background: var(--sb-hover); color: var(--sb-text); }
+.sb-reminder-expand .sb-icon { transform: rotate(90deg); transition: transform 0.2s; }
+.sb-reminder-expand.open .sb-icon { transform: rotate(-90deg); }
+.sb-reminder-time:first-child, .sb-reminder-row + .sb-reminder-time, .sb-reminder-row + div { margin-top: 6px; }
+.sb-reminder > :last-child { margin-bottom: 0; }
+#sb-water-reminder-settings > :last-child { margin-bottom: 0; }
 .sb-reminder-time {
   position: relative;
   display: flex;

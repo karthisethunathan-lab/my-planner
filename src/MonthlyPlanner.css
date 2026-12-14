@@ -1,3 +1,7 @@
+/* Nothing may make the page wider than the screen: a phone browser would zoom the whole page out,
+   and full-screen windows (Premium, Manage Subscription) would be laid out wider than the phone. */
+html, body { max-width: 100%; overflow-x: clip; }
+
 /* src/MonthlyPlanner.css */
 body {
   background-color: #f1f5f9;
@@ -3170,7 +3174,10 @@ body {
 .pw-section-label { display: flex; align-items: center; justify-content: space-between; margin: 0 20px 10px; font-size: 13px; font-weight: 700; color: var(--pw-text); }
 .pw-offer-pill { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; color: #047857; background: rgba(16,185,129,.14); }
 .pw-overlay.dark .pw-offer-pill { color: #6ee7b7; }
-.pw-plans { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 20px; }
+.pw-plans { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; margin: 0 20px; }
+/* Long local prices wrap inside their card instead of pushing the window past the screen */
+.pw-plans > .pw-plan { min-width: 0; overflow-wrap: anywhere; }
+.pw-sheet, .pw-scroll { overflow-x: hidden; }
 .pw-plan {
   position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
   padding: 16px 14px 14px; border-radius: 16px; cursor: pointer; text-align: left; font-family: inherit;

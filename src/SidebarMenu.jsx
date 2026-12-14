@@ -48,10 +48,33 @@ const timeLabel = (t) => {
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 };
 
+/**
+ * A reminder's on/off switch, with a down arrow that shows or hides its time settings
+ * (folded by default so the menu stays short).
+ */
+function ReminderHeader({ icon, label, enabled, onToggle, open, onToggleOpen, settingsId }) {
+  return (
+    <div className="sb-reminder-row">
+      <button type="button" className="sb-item sb-theme-toggle" role="switch" aria-checked={enabled} onClick={onToggle}>
+        <span className="sb-item-icon">{icon}</span>
+        <span className="sb-item-label">{label}</span>
+        <span className={`sb-switch ${enabled ? 'on' : ''}`} aria-hidden="true"><span className="sb-switch-knob" /></span>
+      </button>
+      {enabled && (
+        <button type="button" className={`sb-reminder-expand ${open ? 'open' : ''}`} onClick={onToggleOpen}
+          aria-expanded={open} aria-controls={settingsId} aria-label={`${open ? 'Hide' : 'Show'} ${label.toLowerCase()} settings`}>
+          {icons.chevron}
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** Daily reminder switch and time (Android only). Settings live on the phone. */
 function ReminderSetting() {
   const [settings, setSettings] = useState(getReminderSettings);
   const [note, setNote] = useState('');
+  const [open, setOpen] = useState(false);
   const update = async (next) => {
     const saved = await setReminderSettings(next).catch(() => null);
     if (!saved) { setNote('Could not update the reminder. Please try again.'); return; }
@@ -60,13 +83,10 @@ function ReminderSetting() {
   };
   return (
     <div className="sb-reminder">
-      <button type="button" className="sb-item sb-theme-toggle" role="switch" aria-checked={settings.enabled} onClick={() => update({ enabled: !settings.enabled })}>
-        <span className="sb-item-icon">{icons.bell}</span>
-        <span className="sb-item-label">Daily Reminder</span>
-        <span className={`sb-switch ${settings.enabled ? 'on' : ''}`} aria-hidden="true"><span className="sb-switch-knob" /></span>
-      </button>
-      {settings.enabled && (
-        <label className="sb-reminder-time">
+      <ReminderHeader icon={icons.bell} label="Daily Reminder" enabled={settings.enabled} onToggle={() => update({ enabled: !settings.enabled })}
+        open={open} onToggleOpen={() => setOpen((o) => !o)} settingsId="sb-daily-reminder-settings" />
+      {settings.enabled && open && (
+        <label className="sb-reminder-time" id="sb-daily-reminder-settings">
           <span>Remind me at</span>
           <span className="sb-reminder-time-value">{timeLabel(settings.time)}</span>
           <input type="time" value={settings.time} onChange={(e) => e.target.value && update({ time: e.target.value })} aria-label="Reminder time" />
@@ -83,6 +103,7 @@ const intervalLabel = (m) => (m < 60 ? `${m} min` : `${m / 60} hr${m === 60 ? ''
 function WaterReminderSetting() {
   const [settings, setSettings] = useState(getWaterSettings);
   const [note, setNote] = useState('');
+  const [open, setOpen] = useState(false);
   const update = async (next) => {
     const saved = await setWaterSettings(next).catch(() => null);
     if (!saved) { setNote('Could not update the water reminder. Please try again.'); return; }
@@ -92,13 +113,10 @@ function WaterReminderSetting() {
   const count = waterSlots(settings).length;
   return (
     <div className="sb-reminder">
-      <button type="button" className="sb-item sb-theme-toggle" role="switch" aria-checked={settings.enabled} onClick={() => update({ enabled: !settings.enabled })}>
-        <span className="sb-item-icon">{icons.water}</span>
-        <span className="sb-item-label">Water Reminder</span>
-        <span className={`sb-switch ${settings.enabled ? 'on' : ''}`} aria-hidden="true"><span className="sb-switch-knob" /></span>
-      </button>
-      {settings.enabled && (
-        <>
+      <ReminderHeader icon={icons.water} label="Water Reminder" enabled={settings.enabled} onToggle={() => update({ enabled: !settings.enabled })}
+        open={open} onToggleOpen={() => setOpen((o) => !o)} settingsId="sb-water-reminder-settings" />
+      {settings.enabled && open && (
+        <div id="sb-water-reminder-settings">
           <label className="sb-reminder-time">
             <span>Remind me every</span>
             <span className="sb-reminder-time-value">{intervalLabel(settings.interval)}</span>
@@ -117,7 +135,7 @@ function WaterReminderSetting() {
             <input type="time" value={settings.end} onChange={(e) => e.target.value && update({ end: e.target.value })} aria-label="Water reminders end at" />
           </label>
           <p className="sb-reminder-note">{count} reminder{count === 1 ? '' : 's'} a day</p>
-        </>
+        </div>
       )}
       {note && <p className="sb-reminder-note" role="status">{note}</p>}
     </div>

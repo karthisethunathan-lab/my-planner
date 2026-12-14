@@ -192,5 +192,15 @@
     "playTrack": "internal",
     "status": "built",
     "timestamp": "2026-12-14T15:12:03.044Z"
+  },
+  {
+    "versionName": "1.0.23",
+    "versionCode": 24,
+    "notes": "Premium/subscription windows always fit phone screens (screen-width check, no page overflow, plan cards wrap), reminder time settings fold behind an arrow, friendly Google sign-in network error.",
+    "fileName": "app-release.aab",
+    "fileSize": "6.65 MB",
+    "playTrack": "internal",
+    "status": "built",
+    "timestamp": "2026-12-14T15:46:51.970Z"
   }
 ]
