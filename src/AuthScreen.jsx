@@ -147,7 +147,10 @@ const AuthScreen = ({ onContinueAsGuest, initialIsSignUp }) => {
       const isUserCancellation =
         error.code === 'auth/popup-closed-by-user' ||
         msg.toLowerCase().includes('cancel') ||
-        (silent && msg.toLowerCase().includes('no credentials'));
+        (silent && msg.toLowerCase().includes('no credentials')) ||
+        // The automatic picker on opening uses Credential Manager only. Phones without it get nothing here,
+        // no message and no report: tapping "Continue with Google" uses the older sign-in instead.
+        (silent && /credential manager|unsupported/i.test(msg));
 
       if (!isUserCancellation) {
         reportCrash({

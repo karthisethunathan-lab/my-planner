@@ -70,8 +70,21 @@ export function setCrashTelemetryUser(user) {
 /**
  * Dispatches a crash report to Firestore with rate-limiting & deduplication
  */
+/**
+ * Reports nobody can act on, left out so the Quality page shows real problems:
+ * - "Script error." with no details: a script from another site failed and the browser hides why.
+ * - reCAPTCHA "already been rendered": link-checking bots load several copies of the page script at once.
+ */
+function isUnactionable({ message, stack, source }) {
+  const msg = String(message || '');
+  if (/^Script error\.?$/i.test(msg.trim()) && !stack) return true;
+  if (/reCAPTCHA has already been rendered/i.test(msg) && /recaptcha/i.test(String(source || '') + String(stack || ''))) return true;
+  return false;
+}
+
 export async function reportCrash({ message, stack, source, lineno, colno, type = 'error', componentStack = null }) {
   try {
+    if (isUnactionable({ message, stack, source })) return;
     const errorSignature = `${message}_${lineno || 0}_${source || ''}`;
     // Deduplicate: Don't flood if the same error fires in a loop within 60 seconds
     if (recentErrorSignatures.has(errorSignature)) {

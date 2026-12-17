@@ -202,5 +202,15 @@
     "playTrack": "internal",
     "status": "built",
     "timestamp": "2026-12-14T15:46:51.970Z"
+  },
+  {
+    "versionName": "1.0.24",
+    "versionCode": 25,
+    "notes": "Automatic Google sign-in stops quietly on phones without Credential Manager; App Check starts once per page; unactionable error reports (Script error., bot reCAPTCHA) skipped.",
+    "fileName": "app-release.aab",
+    "fileSize": "6.65 MB",
+    "playTrack": "internal",
+    "status": "built",
+    "timestamp": "2026-12-17T14:13:03.246Z"
   }
 ]

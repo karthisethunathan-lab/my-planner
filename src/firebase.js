@@ -55,9 +55,11 @@ try {
       }),
       isTokenAutoRefreshEnabled: false,
     });
-  } else if (!import.meta.env.DEV && !document.getElementById("fire_app_check_[DEFAULT]")) {
-    // The guard: some link checkers (e.g. Facebook's) run this script twice on one page.
-    // A second start would ask reCAPTCHA to render into the same element and throw.
+  } else if (!import.meta.env.DEV && !window.__mpAppCheckStarted && !document.getElementById("fire_app_check_[DEFAULT]")) {
+    // The guard: some link checkers (e.g. Facebook's) load several copies of this script into one page.
+    // A second start would ask reCAPTCHA to render into the same element and throw. The flag lives on
+    // window, so every copy sees it, and it is set before starting, so copies running together see it too.
+    window.__mpAppCheckStarted = true;
     initializeAppCheck(app, {
       provider: new ReCaptchaEnterpriseProvider(APP_CHECK_SITE_KEY),
       isTokenAutoRefreshEnabled: false,
