@@ -85,6 +85,59 @@ public class HabitWidgetPlugin extends Plugin {
         }
     }
 
+    /** Today's Daily Tasks for the Daily Tasks widget, and whether the user has Premium. */
+    @PluginMethod
+    public void updateTaskWidget(PluginCall call) {
+        Context context = getContext();
+        if (context == null) { call.reject("Context is null"); return; }
+        try {
+            JSArray tasks = call.getArray("tasks");
+            Boolean premium = call.getBoolean("isPremium", false);
+            Boolean darkMode = call.getBoolean("darkMode");
+            SharedPreferences.Editor editor = context.getSharedPreferences(HabitWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE).edit();
+            editor.putString("tasks_json", tasks != null ? tasks.toString() : "[]");
+            editor.putBoolean("tasks_premium", premium != null && premium);
+            if (darkMode != null) editor.putBoolean("dark_mode", darkMode);
+            editor.apply();
+            TaskWidgetProvider.refreshAll(context);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Failed to update the task widget: " + e.getMessage());
+        }
+    }
+
+    /** Task ticks made on the widget since the app last asked; cleared once read. */
+    @PluginMethod
+    public void getPendingTaskToggles(PluginCall call) {
+        Context context = getContext();
+        if (context == null) { call.reject("Context is null"); return; }
+        try {
+            SharedPreferences prefs = context.getSharedPreferences(HabitWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
+            JSONArray array = new JSONArray(prefs.getString("pending_task_toggles", "[]"));
+            prefs.edit().putString("pending_task_toggles", "[]").apply();
+            JSArray out = new JSArray();
+            for (int i = 0; i < array.length(); i++) out.put(array.getJSONObject(i));
+            JSObject ret = new JSObject();
+            ret.put("toggles", out);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("Failed to read task toggles: " + e.getMessage());
+        }
+    }
+
+    /** Which screen a widget button asked to open ("dailyTasks"), once; empty if none. */
+    @PluginMethod
+    public void consumeLaunchView(PluginCall call) {
+        Context context = getContext();
+        if (context == null) { call.reject("Context is null"); return; }
+        SharedPreferences prefs = context.getSharedPreferences(HabitWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
+        String view = prefs.getString("launch_view", "");
+        prefs.edit().remove("launch_view").apply();
+        JSObject ret = new JSObject();
+        ret.put("view", view);
+        call.resolve(ret);
+    }
+
     @PluginMethod
     public void getPendingToggles(PluginCall call) {
         Context context = getContext();

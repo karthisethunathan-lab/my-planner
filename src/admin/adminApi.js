@@ -154,6 +154,21 @@ export const adminApi = {
     return post("/finance/sync");
   },
 
+  /** Social page: latest Instagram, Facebook and YouTube numbers, daily history and growth */
+  getSocial() {
+    return callAdminEndpoint('/social');
+  },
+
+  /** Reads fresh numbers from the platforms now; returns the same shape as getSocial */
+  syncSocial() {
+    return post('/social/sync');
+  },
+
+  /** settings: fbPageId, igUserId, ytChannel (+ metaToken, ytApiKey, write-only; "" removes) */
+  async saveSocialSettings(settings) {
+    return (await post('/social/settings', { settings })).settings;
+  },
+
   /** Sends last month's profit summary to the signed-in admin's phone */
   sendFinanceSummaryTest() {
     return post("/finance/summary-test");

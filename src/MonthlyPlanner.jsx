@@ -21,7 +21,7 @@ import { VIZ_ICONS, GRIP_ICON } from './growthIcons';
 import useHabitReorder from './useHabitReorder';
 import MiniWidget from './MiniWidget';
 import LoadingScreen from './LoadingScreen';
-import { syncHabitsToNativeWidget, checkAndSyncPendingWidgetToggles } from './widgetBridge';
+import { syncHabitsToNativeWidget, checkAndSyncPendingWidgetToggles, syncTasksToNativeWidget, getPendingWidgetTaskToggles, consumeWidgetLaunchView } from './widgetBridge';
 import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { reminderSupported, scheduleDailyReminders } from './services/dailyReminder';
@@ -35,6 +35,14 @@ import { runBackHandlers } from './services/backStack';
  * the first 4) that is not ticked or given a reason today, except an alternate-day habit ticked
  * yesterday, and a weekly or monthly habit whose target for this week or month is already met.
  */
+const LIFETIME_CACHE_KEY = 'mp_lifetime_offer';
+function readLifetimeCache() {
+  try { return JSON.parse(localStorage.getItem(LIFETIME_CACHE_KEY)) || {}; } catch { return {}; }
+}
+function writeLifetimeCache(patch) {
+  try { localStorage.setItem(LIFETIME_CACHE_KEY, JSON.stringify({ ...readLifetimeCache(), ...patch, at: Date.now() })); } catch { /* storage full or blocked */ }
+}
+
 function countOpenHabitsToday({ goals, progress, reasonNotes, isPremium, year, month, day }) {
   const done = (id, d) => !!progress[`${year}-${month}-${id}-${d}`];
   const ticksBetween = (id, from, to) => { let n = 0; for (let d = from; d <= to; d++) if (done(id, d)) n++; return n; };
@@ -268,8 +276,11 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   const [cancellingSubscription, setCancellingSubscription] = useState(false);
   const [playPrices, setPlayPrices] = useState({ monthly: null, yearly: null });
   // Lifetime Premium: price, founding seats and upgrade eligibility come from the server
-  const [lifetimeOffer, setLifetimeOffer] = useState(null);
-  const [lifetimePlayPrices, setLifetimePlayPrices] = useState({});
+  // The last offer is kept on the device so the Premium window shows the Lifetime card at once;
+  // a fresh copy loads when the app starts and again each time the window opens.
+  const [lifetimeOffer, setLifetimeOffer] = useState(() => readLifetimeCache().offer || null);
+  const [lifetimePlayPrices, setLifetimePlayPrices] = useState(() => readLifetimeCache().playPrices || {});
+  const [lifetimeLoading, setLifetimeLoading] = useState(() => !readLifetimeCache().offer);
   const [restoringPurchases, setRestoringPurchases] = useState(false);
   const playSyncedThisSessionRef = React.useRef(false);
   // Latest Play purchase on the profile, and whether we sent the user to Play to resubscribe.
@@ -313,6 +324,13 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
       syncHabitsToNativeWidget(user, goals, progress, { isPremium, isDarkMode });
     }
   }, [user, goals, progress, isLoading, selectedYear, selectedMonth, isPremium, premiumKnown, isDarkMode]);
+
+  // Daily Tasks widget: keep it in step with the tasks, plan and theme
+  useEffect(() => {
+    if (Capacitor.isNativePlatform() && !isLoading && premiumKnown) {
+      syncTasksToNativeWidget(dailyTasks, { isPremium, isDarkMode });
+    }
+  }, [dailyTasks, isLoading, premiumKnown, isPremium, isDarkMode]);
 
   // Check for and apply any habit toggles performed directly on the Android home screen widget
   useEffect(() => {
@@ -481,7 +499,6 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   }, [user, isGuest]);
 
   useEffect(() => {
-    if (!isPaywallOpen && !isSubscriptionModalOpen) return;
     let active = true;
     (async () => {
       try {
@@ -493,6 +510,7 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
         const offer = await resp.json();
         if (!active) return;
         setLifetimeOffer(offer);
+        writeLifetimeCache({ offer });
         if (Capacitor.isNativePlatform()) {
           const skus = [offer.playSku, offer.upgradeSku].filter(Boolean);
           const { isBillingSupported } = await NativePurchases.isBillingSupported();
@@ -502,13 +520,16 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
           const next = {};
           products.forEach(p => { if (p.identifier && p.priceString) next[p.identifier] = p.priceString; });
           setLifetimePlayPrices(next);
+          writeLifetimeCache({ playPrices: next });
         }
       } catch (err) {
         console.warn("Could not load the Lifetime offer:", err?.message || err);
+      } finally {
+        if (active) setLifetimeLoading(false);
       }
     })();
     return () => { active = false; };
-  }, [isPaywallOpen, isSubscriptionModalOpen, isGuest]);
+  }, [isPaywallOpen, isSubscriptionModalOpen, isGuest, user?.uid]);
 
   useEffect(() => {
     if (!Capacitor.isNativePlatform() || (!isPaywallOpen && !isSubscriptionModalOpen)) return;
@@ -886,6 +907,58 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
     setIsPaywallOpen(true);
     return false;
   };
+
+  // Ticks made on the Daily Tasks widget are applied here, with the same XP as ticking in the app.
+  // Only once the tasks have loaded, since reading the ticks also clears them.
+  const dailyTasksRef = useRef(dailyTasks);
+  useEffect(() => { dailyTasksRef.current = dailyTasks; }, [dailyTasks]);
+  const widgetTasksBusyRef = useRef(false);
+  const applyWidgetTaskToggles = React.useCallback(async () => {
+    if (widgetTasksBusyRef.current) return;
+    widgetTasksBusyRef.current = true;
+    try {
+      const toggles = await getPendingWidgetTaskToggles();
+      if (!toggles.length) return;
+      let list = dailyTasksRef.current;
+      let xpDiff = 0;
+      for (const t of toggles) {
+        const current = list.find(x => String(x.id) === String(t.taskId));
+        if (!current || !!current.isCompleted === !!t.isCompleted) continue; // deleted, or already so
+        list = list.map(x => (x === current ? { ...x, isCompleted: !!t.isCompleted, completedDate: t.isCompleted ? (t.completedDate || new Date().toDateString()) : '' } : x));
+        xpDiff += t.isCompleted ? 5 : -5;
+      }
+      if (list === dailyTasksRef.current) return;
+      const prevXp = xpRef.current;
+      const nextXp = Math.max(0, prevXp + xpDiff);
+      dailyTasksRef.current = list;
+      setDailyTasks(list);
+      setXpTracked(nextXp);
+      if (calculateLevel(nextXp) > calculateLevel(prevXp)) setLevelUpLevel(calculateLevel(nextXp));
+      if (isGuest) saveGuestProfile({ dailyTasks: list, xp: nextXp });
+      else await updateDoc(userProfileRef, { dailyTasks: list, xp: nextXp }).catch(err => console.error('Could not save widget task ticks:', err));
+    } finally {
+      widgetTasksBusyRef.current = false;
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isGuest, safeUserId]);
+
+  // "+ Add" on the Daily Tasks widget opens the app on the Daily Tasks screen (or Premium, without it)
+  const openWidgetLaunchView = React.useCallback(async () => {
+    const view = await consumeWidgetLaunchView();
+    if (view !== 'dailyTasks') return;
+    if (isPremium) setCurrentActiveView('dailyTasks');
+    else triggerPremiumBlockGate("Unlocks high-authority Daily Checklists and Rolling Archives.");
+  }, [isPremium]);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform() || isLoading || !premiumKnown) return;
+    const first = setTimeout(() => { applyWidgetTaskToggles(); openWidgetLaunchView(); }, 0);
+    const listener = App.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) { applyWidgetTaskToggles(); openWidgetLaunchView(); }
+    });
+    return () => { clearTimeout(first); listener.then(l => l.remove()).catch(() => {}); };
+  }, [isLoading, premiumKnown, applyWidgetTaskToggles, openWidgetLaunchView]);
+
 
   // Alert time: sentAt (newer alerts) or the millisecond stamp in the id ("admin-alert-<ms>").
   const getAlertTime = (alertLog) => {
@@ -2104,7 +2177,8 @@ const MonthlyPlanner = ({ user, userRole, isGuest, onExitGuest, isDarkMode, togg
   const priceYearlyLabel = isNativeApp ? (playPrices.yearly || '…') : '₹129';
   // The struck-through launch prices and % savings were set in rupees, so only show them to INR buyers
   const showInrLaunchOffer = !isNativeApp || /₹|INR|Rs.?s?d/.test(playPrices.monthly || '');
-  const lifetimePriceLabel = !lifetimeOffer ? null
+  // While the very first offer loads, a placeholder card keeps the plan list from jumping
+  const lifetimePriceLabel = !lifetimeOffer ? (lifetimeLoading ? '…' : null)
     : isNativeApp ? (lifetimePlayPrices[lifetimeOffer.playSku] || '…') : `₹${lifetimeOffer.priceInr}`;
   const lifetimeUpgradeLabel = !lifetimeOffer?.canUpgrade ? null
     : isNativeApp ? (lifetimePlayPrices[lifetimeOffer.upgradeSku] || '…') : `₹${lifetimeOffer.upgradeInr}`;

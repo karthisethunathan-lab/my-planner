@@ -13,6 +13,17 @@ import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { reportCrash } from './services/crashTelemetry';
+
+/**
+ * The phone couldn't reach Google's sign-in servers: no or dropped connection, or a VPN, ad-blocker,
+ * Private DNS or Wi-Fi login page in the way. Android's native sign-in reports an empty reply from
+ * Google as "internal error … Json conversion failed … for string []", so that counts too.
+ */
+function isConnectionError(error) {
+  const msg = String(error?.message || error || '');
+  return error?.code === 'auth/network-request-failed' ||
+    /network|unexpected end of stream|timeout|timed out|unable to resolve host|failed to connect|connection (reset|refused|abort)|json conversion failed|failed to parse error for string/i.test(msg);
+}
 import './AuthScreen.css';
 
 // Auto-open the Google account picker only once per app launch (not after sign-out,
@@ -68,7 +79,15 @@ const AuthScreen = ({ onContinueAsGuest, initialIsSignUp }) => {
       if (error.code === 'auth/email-already-in-use') setErrorMessage('This email is already registered.');
       else if (error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') setErrorMessage('Incorrect email or password.');
       else if (error.code === 'auth/weak-password') setErrorMessage('Password must be at least 6 characters.');
-      else {
+      else if (isConnectionError(error)) {
+        setErrorMessage("Couldn't reach the sign-in server. Check your internet connection and try again.");
+        reportCrash({
+          message: `Email Auth Error: ${error.code ? `[${error.code}] ` : ''}${error.message || 'Unknown error'}`,
+          stack: error?.stack || null,
+          source: 'AuthScreen.jsx:handleSubmit',
+          type: 'auth_error'
+        });
+      } else {
         setErrorMessage('An authentication error occurred. Please try again.');
         reportCrash({
           message: `Email Auth Error: ${error.code ? `[${error.code}] ` : ''}${error.message || 'Unknown error'}`,
@@ -161,9 +180,7 @@ const AuthScreen = ({ onContinueAsGuest, initialIsSignUp }) => {
         });
       }
 
-      // A dropped or missing connection (e.g. "unexpected end of stream" from the native sign-in)
-      const isNetworkError = error.code === 'auth/network-request-failed' ||
-        /network|unexpected end of stream|timeout|timed out|unable to resolve host|failed to connect|connection (reset|refused|abort)/i.test(msg);
+      const isNetworkError = isConnectionError(error);
 
       if (error.code === 'auth/unauthorized-domain') {
         setErrorMessage('Domain not authorized. Please add this domain to Firebase Console > Authentication > Settings > Authorized domains.');

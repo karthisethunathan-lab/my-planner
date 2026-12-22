@@ -604,6 +604,7 @@ const { estimateNotificationRecipients, sendAdminNotification, processScheduledN
 const ops = require("./admin/opsService");
 const alerts = require("./admin/alertService");
 const finance = require("./admin/financeService");
+const social = require("./admin/socialService");
 const { onDocumentCreated, onDocumentUpdated } = require("firebase-functions/v2/firestore");
 
 /**
@@ -669,6 +670,17 @@ exports.financeNightly = onSchedule({
 }, async () => {
     const out = await finance.nightly();
     console.log("financeNightly:", JSON.stringify(out).slice(0, 500));
+});
+
+// Social: views, likes, comments and followers from Instagram, Facebook and YouTube, every 6 hours
+exports.socialSync = onSchedule({
+    schedule: "15 */6 * * *",
+    timeZone: "Asia/Kolkata",
+    memory: "256MiB",
+    timeoutSeconds: 300
+}, async () => {
+    const out = await social.syncSocial();
+    console.log("socialSync:", JSON.stringify(Object.fromEntries(Object.entries(out.status).map(([k, v]) => [k, v.state]))));
 });
 
 exports.sendScheduledNotifications = onSchedule({
@@ -790,6 +802,24 @@ exports.adminApi = onRequest({
         }
         if (path.endsWith("/finance")) {
             return res.status(200).json(await finance.getFinance(req.query.months));
+        }
+        // Social: Instagram, Facebook and YouTube numbers (read-only)
+        if (path.endsWith("/social/settings")) {
+            if (req.method === "POST") {
+                const settings = await social.saveSettings(body.settings);
+                await auditLog(adminUser, "social.settings", { page: !!settings.fbPageId, instagram: !!settings.igUserId, youtube: settings.ytChannel || "", metaTokenChanged: typeof body.settings?.metaToken === "string", ytKeyChanged: typeof body.settings?.ytApiKey === "string" });
+                return res.status(200).json({ settings });
+            }
+            return res.status(200).json({ settings: await social.getPublicSettings() });
+        }
+        if (path.endsWith("/social/sync")) {
+            needPost();
+            const result = await social.syncSocial();
+            await auditLog(adminUser, "social.sync", { states: Object.fromEntries(Object.entries(result.status).map(([k, v]) => [k, v.state])) });
+            return res.status(200).json(await social.getSocial());
+        }
+        if (path.endsWith("/social")) {
+            return res.status(200).json(await social.getSocial());
         }
         if (path.endsWith("/lifetime")) {
             return res.status(200).json(await lifetime.getLifetimeStats());

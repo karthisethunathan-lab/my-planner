@@ -4,5 +4,6 @@
     <string name="title_activity_main">Monthly Planner</string>
     <string name="package_name">com.fireapps.monthlyplanner</string>
     <string name="custom_url_scheme">com.fireapps.monthlyplanner</string>
+    <string name="task_widget_description">See and tick off today\'s Daily Tasks from your home screen.</string>
     <string name="widget_description">View and check off today\'s habits directly from your home screen.</string>
 </resources>

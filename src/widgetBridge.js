@@ -94,3 +94,32 @@ export const checkAndSyncPendingWidgetToggles = async (user, db, onToggleApplied
 };
 
 export default HabitWidget;
+
+/**
+ * Sends today's Daily Tasks (open ones, and ones finished today) to the Daily Tasks widget.
+ * Daily Tasks are Premium: without it the widget shows a short note instead of the list.
+ */
+export const syncTasksToNativeWidget = async (tasks = [], { isPremium = false, isDarkMode = false } = {}) => {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    const today = new Date().toDateString();
+    const shown = isPremium ? (tasks || [])
+      .filter(t => t && t.id && (!t.isCompleted || t.completedDate === today))
+      .map(t => ({ id: String(t.id), text: String(t.text || 'Task').slice(0, 200), isCompleted: !!t.isCompleted, completedDate: t.completedDate || '' })) : [];
+    await HabitWidget.updateTaskWidget({ tasks: shown, isPremium: !!isPremium, darkMode: !!isDarkMode });
+  } catch (err) {
+    console.warn('Could not update the Daily Tasks widget:', err?.message || err);
+  }
+};
+
+/** Task ticks made on the widget since last asked: [{ taskId, isCompleted, completedDate }]. Read once. */
+export const getPendingWidgetTaskToggles = async () => {
+  if (!Capacitor.isNativePlatform()) return [];
+  try { return (await HabitWidget.getPendingTaskToggles())?.toggles || []; } catch { return []; }
+};
+
+/** The screen a widget button asked the app to open ('dailyTasks'), once; '' if none. */
+export const consumeWidgetLaunchView = async () => {
+  if (!Capacitor.isNativePlatform()) return '';
+  try { return (await HabitWidget.consumeLaunchView())?.view || ''; } catch { return ''; }
+};

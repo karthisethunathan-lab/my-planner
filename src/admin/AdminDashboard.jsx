@@ -15,6 +15,7 @@ import ReviewsPage from './views/ReviewsPage';
 import VersionsPage from './views/VersionsPage';
 import NotificationsPage from './views/NotificationsPage';
 import PromotionPage from './views/PromotionPage';
+import SocialPage from './views/SocialPage';
 import {
   IconDashboard, IconTraffic, IconUsers, IconCrown, IconShield, IconSend,
   IconRefresh, IconSun, IconMoon, IconCalendar, IconActivity, IconBell, IconSearch,
@@ -29,7 +30,7 @@ const SECTIONS = [
   { id: 'users', label: 'Users', icon: IconUsers },
   { id: 'revenue', label: 'Revenue', icon: IconCrown },
   { id: 'quality', label: 'Quality', icon: IconShield, tabs: [{ id: 'crashes', label: 'Errors' }, { id: 'reviews', label: 'Reviews' }, { id: 'versions', label: 'Versions' }] },
-  { id: 'engage', label: 'Engage', icon: IconSend, tabs: [{ id: 'notifications', label: 'Notifications' }, { id: 'promotion', label: 'Promotion' }] },
+  { id: 'engage', label: 'Engage', icon: IconSend, tabs: [{ id: 'notifications', label: 'Notifications' }, { id: 'promotion', label: 'Promotion' }, { id: 'social', label: 'Social' }] },
 ];
 const LOG = { id: 'log', label: 'Admin log', icon: IconActivity };
 const ALERTS = { id: 'alerts', label: 'Alerts & app', icon: IconBell };
@@ -166,7 +167,9 @@ export default function AdminDashboard({ user, isDarkMode, toggleTheme, onExitTo
       else body = <ErrorsPage key={refreshKey} />;
       break;
     case 'engage':
-      body = route.tab === 'promotion' ? <PromotionPage key={refreshKey} /> : <NotificationsPage key={refreshKey} />;
+      body = route.tab === 'promotion' ? <PromotionPage key={refreshKey} />
+        : route.tab === 'social' ? <SocialPage key={refreshKey} isDarkMode={isDarkMode} />
+        : <NotificationsPage key={refreshKey} />;
       break;
     case 'alerts':
       body = <AlertsView key={refreshKey} />;

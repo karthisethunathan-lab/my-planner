@@ -209,8 +209,19 @@
     "notes": "Automatic Google sign-in stops quietly on phones without Credential Manager; App Check starts once per page; unactionable error reports (Script error., bot reCAPTCHA) skipped.",
     "fileName": "app-release.aab",
     "fileSize": "6.65 MB",
+    "playTrack": "production",
+    "status": "built",
+    "timestamp": "2026-12-17T14:13:03.246Z",
+    "promotedAt": "2026-12-17T14:19:36.296Z"
+  },
+  {
+    "versionName": "1.0.25",
+    "versionCode": 26,
+    "notes": "Daily Tasks home screen widget; Lifetime plan shows at once in the Premium window.",
+    "fileName": "app-release.aab",
+    "fileSize": "6.67 MB",
     "playTrack": "internal",
     "status": "built",
-    "timestamp": "2026-12-17T14:13:03.246Z"
+    "timestamp": "2026-12-21T09:24:58.489Z"
   }
 ]
