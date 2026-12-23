@@ -22,7 +22,7 @@ const STATUS = {
 };
 
 const CHANNELS = [
-  ['whatsapp_status', 'WhatsApp status', 'social'], ['instagram', 'Instagram bio / story', 'social'],
+  ['whatsapp_status', 'WhatsApp status', 'social'], ['instagram', 'Instagram story', 'social'],
   ['facebook', 'Facebook', 'social'], ['linkedin', 'LinkedIn', 'social'], ['youtube', 'YouTube description', 'video'],
   ['telegram', 'Telegram groups', 'social'], ['reddit', 'Reddit', 'community'], ['email', 'Email signature', 'email'],
   ['fireapps', 'fireapps.in website', 'referral'],

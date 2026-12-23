@@ -36,6 +36,9 @@ export default function LandingFunnel() {
           </table>
         </div>
       ))}
+      {data?.plans && (
+        <p className="ad-footnote">Opened payment → paid by plan (since 23 Dec 2026): {[['monthly', '₹19 Monthly'], ['yearly', '₹129 Yearly'], ['lifetime', 'Lifetime']].map(([k, l]) => `${l} ${data.plans[k].checkout} → ${data.plans[k].paid}`).join(' · ')}</p>
+      )}
       <p className="ad-footnote">Counted once per visit for each step. Many sign-ins but few payments points at price or trust; few sign-ins points at the sign-in step.</p>
     </section>
   );

@@ -28,7 +28,7 @@
 .lp-lead { color: var(--lp-sub); font-size: 16px; }
 
 /* Animated mini grid */
-.lp-grid { margin-top: 16px; padding: 14px; border-radius: 16px; background: var(--lp-card); border: 1px solid var(--lp-line); box-shadow: 0 10px 30px rgba(15, 23, 42, .08); }
+.lp-grid { padding: 14px; border-radius: 16px; background: var(--lp-card); border: 1px solid var(--lp-line); box-shadow: 0 10px 30px rgba(15, 23, 42, .08); }
 .lp-grid-head { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; margin-bottom: 10px; }
 .lp-grid-streak { color: var(--lp-brand-dark); }
 @media (prefers-color-scheme: dark) { .lp-grid-streak { color: #f6b26b; } }
@@ -43,20 +43,31 @@
 @media (max-width: 440px) { .lp-grid-cells { grid-template-columns: repeat(14, 1fr); gap: 3px; } .lp-grid-cells i:nth-child(n+15) { display: none; } }
 
 .lp-card { background: var(--lp-card); border: 1px solid var(--lp-line); border-radius: 18px; padding: 18px; }
-.lp-urgency { font-size: 14px; margin-bottom: 12px; padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--lp-brand) 12%, transparent); }
 
-.lp-plans { display: grid; gap: 10px; margin-bottom: 14px; }
-.lp-plan { position: relative; display: grid; grid-template-columns: 1fr auto; grid-template-areas: "name price" "sub sub"; align-items: center; gap: 2px 10px;
-  width: 100%; text-align: left; padding: 16px; border-radius: 14px; border: 2px solid var(--lp-line); background: transparent; color: var(--lp-text); font: inherit; cursor: pointer; }
-.lp-plan.is-main { padding-top: 22px; }
-.lp-plan.is-selected { border-color: var(--lp-brand); background: color-mix(in srgb, var(--lp-brand) 6%, transparent); }
-.lp-plan:focus-visible { outline: 3px solid var(--lp-teal); outline-offset: 2px; }
-.lp-plan-flag { position: absolute; top: -11px; left: 14px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .03em; padding: 3px 9px; border-radius: 999px; background: var(--lp-brand); color: #fff; }
-.lp-plan-name { grid-area: name; font-weight: 800; font-size: 17px; }
-.lp-plan-price { grid-area: price; font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.lp-plan-price s { font-size: 14px; font-weight: 600; color: var(--lp-sub); margin-left: 6px; }
-.lp-plan-price small { font-size: 13px; font-weight: 600; color: var(--lp-sub); margin-left: 3px; }
-.lp-plan-sub { grid-area: sub; font-size: 13px; color: var(--lp-sub); }
+/* Special deal: the one big button. It glows about once a second; still when the phone asks for less motion. */
+.lp-deal { position: relative; display: grid; justify-items: center; gap: 4px; width: 100%; margin-top: 14px; padding: 26px 16px 18px; border: 0; border-radius: 18px;
+  background: #b85208; color: #fff; font: inherit; cursor: pointer; animation: lp-blink 1.2s ease-in-out infinite; }
+@keyframes lp-blink {
+  0%, 100% { background: #b85208; box-shadow: 0 0 0 0 rgba(244, 140, 36, .55); transform: scale(1); }
+  50% { background: #d1330f; box-shadow: 0 0 0 10px rgba(244, 140, 36, .18), 0 12px 30px rgba(209, 51, 15, .4); transform: scale(1.02); }
+}
+.lp-deal-flag { position: absolute; top: -12px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; padding: 4px 14px; border-radius: 999px; background: #ffd23f; color: #3d2500; }
+.lp-deal-price { font-size: 46px; font-weight: 900; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.lp-deal-price small { font-size: 18px; font-weight: 700; letter-spacing: 0; margin-left: 5px; }
+.lp-deal-go { font-size: 17px; font-weight: 800; }
+.lp-deal:disabled { animation: none; opacity: .7; cursor: wait; }
+.lp-deal:focus-visible, .lp-alt button:focus-visible { outline: 3px solid var(--lp-teal); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .lp-deal { animation: none; } }
+.lp .lp-deal-note { margin-top: 14px; }
+.lp .lp-alt ~ .lp-small { margin-top: 10px; }
+.lp-alt { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.lp-alt button { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 56px; padding: 8px 6px; border-radius: 12px; border: 1.5px solid var(--lp-line); background: transparent; color: var(--lp-text); font: inherit; cursor: pointer; }
+.lp-alt button:hover { border-color: var(--lp-brand); }
+.lp-alt button:disabled { opacity: .6; cursor: wait; }
+.lp-alt strong { font-size: 16px; font-variant-numeric: tabular-nums; }
+.lp-alt strong small, .lp-alt s { font-size: 12px; font-weight: 600; color: var(--lp-sub); }
+.lp-alt s { margin-left: 5px; }
+.lp-alt span { font-size: 12px; color: var(--lp-sub); text-align: center; }
 
 .lp-cta, .lp-secondary, .lp-google { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 52px; padding: 12px 16px;
   border-radius: 14px; font: inherit; font-size: 16px; font-weight: 800; text-decoration: none; cursor: pointer; border: 0; }

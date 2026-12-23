@@ -23,7 +23,7 @@ const DEFAULT_SETTINGS = { monthlySpendLimitInr: 0, gstRegistered: false, income
 // country, so Play figures are estimates; Razorpay figures come from Razorpay itself.
 const PLAY_FEE_PCT = 15;
 const SUB_PRICE_INR = { monthly: 19, yearly: 129 };
-const LANDING_SALE_INR = 299;
+const LANDING_SALE_INR = 299; // sales counted before 23 Dec 2026, when the plan wasn't recorded, were all counted as Lifetime
 
 const CATEGORIES = [
   { id: "ads_meta", label: "Ads · Instagram & Facebook", group: "Marketing" },
@@ -305,16 +305,20 @@ async function campaignReturns(expenses, current, meta, users) {
     Object.entries(d.data()).forEach(([key, counts]) => {
       const campaign = key.split("__")[1] || "";
       if (!spend.has(campaign)) return;
-      const row = funnel.get(campaign) || { view: 0, paid: 0 };
+      const row = funnel.get(campaign) || { view: 0, paid: 0, salesInr: 0 };
       row.view += Number(counts?.view || 0);
-      row.paid += Number(counts?.paid || 0);
+      const paid = Number(counts?.paid || 0);
+      const monthly = Number(counts?.paid_monthly || 0);
+      const yearly = Number(counts?.paid_yearly || 0);
+      row.paid += paid;
+      row.salesInr += monthly * SUB_PRICE_INR.monthly + yearly * SUB_PRICE_INR.yearly + Math.max(0, paid - monthly - yearly) * LANDING_SALE_INR;
       funnel.set(campaign, row);
     });
   });
   return [...spend.entries()].map(([campaign, s]) => {
-    const f = funnel.get(campaign) || { view: 0, paid: 0 };
+    const f = funnel.get(campaign) || { view: 0, paid: 0, salesInr: 0 };
     const pp = people.get(campaign) || { installs: 0, payers: 0 };
-    const salesInr = f.paid * LANDING_SALE_INR;
+    const salesInr = f.salesInr;
     const paying = f.paid + pp.payers;
     return {
       campaign, spendInr: round2(s), fromMeta: imported.has(campaign), views: f.view, sales: f.paid, salesInr,

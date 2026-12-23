@@ -259,6 +259,14 @@ async function confirmPlayPurchase(uid, productId, purchaseToken) {
 
 // ── /premium landing page funnel ──
 const LANDING_STEPS = ["view", "signin", "checkout", "paid"];
+const LANDING_PLANS = ["monthly", "yearly", "lifetime"];
+// Counted next to the funnel: taps on the Play Store link, and which plan was opened / bought
+const EXTRA_STEPS = ["play", ...LANDING_PLANS.flatMap((p) => [`checkout_${p}`, `paid_${p}`])];
+// The short links in the Instagram and YouTube bios (redirects in firebase.json)
+const BIO_LINKS = [
+  { id: "instagram", path: "/ig", source: "instagram", campaign: "bio_instagram" },
+  { id: "youtube", path: "/yt", source: "youtube", campaign: "bio_youtube" },
+];
 const cleanTag = (v) => String(v || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 40);
 
 /** Adds one to a step for (source, campaign) on today's IST date. */
@@ -267,7 +275,7 @@ const cleanTag = (v) => String(v || "").toLowerCase().replace(/[^a-z0-9_-]/g, ""
 const MAX_LANDING_KEYS_PER_DAY = 150;
 
 async function trackLanding({ step, source, campaign }) {
-  if (!LANDING_STEPS.includes(step)) return;
+  if (!LANDING_STEPS.includes(step) && !EXTRA_STEPS.includes(step)) return;
   let key = `${cleanTag(source) || "direct"}__${cleanTag(campaign) || "none"}`;
   const day = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
   const ref = db().collection("landing_stats").doc(day);
@@ -277,21 +285,57 @@ async function trackLanding({ step, source, campaign }) {
   await ref.set({ [key]: { [step]: admin.firestore.FieldValue.increment(1) } }, { merge: true });
 }
 
+/** What each bio link brought in the last 7 and 30 days: page visits, taps, new accounts and payments. */
+async function getBioLinkStats(dayDocs) {
+  const since7 = new Date(Date.now() + 5.5 * 3600 * 1000 - 6 * 86400000).toISOString().slice(0, 10);
+  const since30 = new Date(Date.now() + 5.5 * 3600 * 1000 - 29 * 86400000).toISOString().slice(0, 10);
+  const istDay = (v) => { const t = Date.parse(v || ""); return Number.isFinite(t) ? new Date(t + 5.5 * 3600 * 1000).toISOString().slice(0, 10) : ""; };
+  return Promise.all(BIO_LINKS.map(async (link) => {
+    const blank = () => ({ view: 0, play: 0, signin: 0, checkout: 0, paid: 0, accounts: 0 });
+    const last7 = blank();
+    const last30 = blank();
+    const key = `${link.source}__${link.campaign}`;
+    dayDocs.forEach((d) => {
+      const counts = d.data()[key];
+      if (!counts) return;
+      ["view", "play", "signin", "checkout", "paid"].forEach((s) => {
+        const n = Number(counts[s] || 0);
+        last30[s] += n;
+        if (d.id >= since7) last7[s] += n;
+      });
+    });
+    // Accounts whose first visit or app install came through this link
+    const users = await db().collection("users").where("referral.campaign", "==", link.campaign).select("firstSignUpDate", "createdAt").get();
+    users.docs.forEach((u) => {
+      const day = istDay(u.data().firstSignUpDate || u.data().createdAt);
+      if (day >= since30) last30.accounts++;
+      if (day >= since7) last7.accounts++;
+    });
+    return { id: link.id, path: link.path, last7, last30 };
+  }));
+}
+
 /** Last 30 days, by source and campaign, for the admin Growth page. */
 async function getLandingStats() {
   const since = new Date(Date.now() + 5.5 * 3600 * 1000 - 29 * 86400000).toISOString().slice(0, 10);
   const snap = await db().collection("landing_stats").where(admin.firestore.FieldPath.documentId(), ">=", since).get();
   const rows = new Map();
   const total = { view: 0, signin: 0, checkout: 0, paid: 0 };
+  const plans = Object.fromEntries(LANDING_PLANS.map((p) => [p, { checkout: 0, paid: 0 }]));
   snap.docs.forEach((d) => {
     Object.entries(d.data()).forEach(([key, counts]) => {
       const [source, campaign] = key.split("__");
       const row = rows.get(key) || { source, campaign, view: 0, signin: 0, checkout: 0, paid: 0 };
       LANDING_STEPS.forEach((s) => { const n = Number(counts?.[s] || 0); row[s] += n; total[s] += n; });
       rows.set(key, row);
+      LANDING_PLANS.forEach((p) => {
+        plans[p].checkout += Number(counts?.[`checkout_${p}`] || 0);
+        plans[p].paid += Number(counts?.[`paid_${p}`] || 0);
+      });
     });
   });
-  return { since, total, rows: [...rows.values()].sort((a, b) => b.view - a.view).slice(0, 50) };
+  const links = await getBioLinkStats(snap.docs);
+  return { since, total, plans, links, rows: [...rows.values()].sort((a, b) => b.view - a.view).slice(0, 50) };
 }
 
 /** Lifetime numbers for the admin Revenue page. */

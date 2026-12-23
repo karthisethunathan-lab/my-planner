@@ -13,6 +13,7 @@ import './PremiumLanding.css';
 
 const PACKAGE = 'com.fireapps.monthlyplanner';
 const RAZORPAY_KEY = 'rzp_live_U9CDbhS30yj42f';
+const MONTHLY_INR = 19;
 const YEARLY_INR = 129;
 
 // Local testing only: ?lp_ua=ig-android or ?lp_ua=ig-ios pretends to be Instagram's browser (removed from live builds)
@@ -62,9 +63,9 @@ function jumpToChromeOnce() {
   } catch { /* the banner button stays as the fallback */ }
 }
 
-function PlayBadge({ href }) {
+function PlayBadge({ href, onClick }) {
   return (
-    <a className="lp-play-badge" href={href} aria-label="Get it on Google Play">
+    <a className="lp-play-badge" href={href} onClick={onClick} aria-label="Get it on Google Play">
       <svg viewBox="0 0 180 54" width="180" height="54" aria-hidden="true">
         <rect x="0.5" y="0.5" width="179" height="53" rx="9" fill="#000" stroke="#a6a6a6" />
         <g transform="translate(13 11.5)">
@@ -130,9 +131,10 @@ const BENEFITS = [
 ];
 
 const FAQ = [
-  ['Is it really a one-time payment?', 'Yes. Lifetime is paid once. No autopay, no renewals, no hidden charges.'],
+  ['How does ₹19 a month work?', 'You approve autopay once with UPI or a card, and ₹19 is charged each month. Cancel anytime from the menu in the app or website, and you keep Premium until the month you paid for ends.'],
+  ['Is Lifetime really a one-time payment?', 'Yes. Lifetime is paid once. No autopay, no renewals, no hidden charges.'],
   ['Does it work on my phone?', 'Yes. Use the Android app from Google Play, or the website on iPhone and computers. Sign in with the same account and Premium is there.'],
-  ['I already pay for Yearly. What happens?', 'You can switch to Lifetime at a lower upgrade price. We stop your Yearly renewal for you, so you are never charged twice.'],
+  ['I already pay for Yearly. Can I get Lifetime?', 'You can switch to Lifetime at a lower upgrade price. We stop your Yearly renewal for you, so you are never charged twice.'],
   ['Can I get a refund?', 'Email admin@fireapps.in with your registered email and payment details. Each request is reviewed, and approved refunds go back to your original payment method.'],
   ['Is my payment safe?', 'Payments go through Razorpay, a licensed Indian payment gateway. We never see your card or UPI details.'],
 ];
@@ -168,22 +170,22 @@ export default function PremiumLanding() {
   const [user, setUser] = useState(undefined); // undefined = still checking
   const [profileState, setProfileState] = useState({ uid: null, data: null });
   const [offer, setOffer] = useState(null);
-  const [plan, setPlan] = useState('lifetime');
+  const [plan, setPlan] = useState('monthly'); // the plan last tapped
   const [step, setStep] = useState('offer'); // offer | signin | done
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null); // { tone, text }
-  const [waitingYearly, setWaitingYearly] = useState(false);
+  const [waitingSub, setWaitingSub] = useState(false);
   const [emailMode, setEmailMode] = useState(IN_APP ? 'signup' : null); // null | signup | signin
   const [form, setForm] = useState({ name: '', email: '', password: '' });
-  const pendingPay = useRef(false);
-  const waitingYearlyRef = useRef(false);
+  const pendingPay = useRef(null); // plan to pay for right after sign-in
+  const waitingSubRef = useRef(null); // plan waiting for the webhook to switch Premium on
   const signinRef = useRef(null);
 
   // The profile shown always belongs to the signed-in account
   const profile = user && profileState.uid === user.uid ? profileState.data : null;
 
   useEffect(() => {
-    document.title = 'Monthly Planner Premium · Pay once, keep it forever';
+    document.title = `Monthly Planner Premium · ₹${MONTHLY_INR} a month`;
     if (CAME_FROM_INAPP) {
       // Already counted in the in-app browser; tidy the address bar
       const q = new URLSearchParams(window.location.search);
@@ -196,17 +198,19 @@ export default function PremiumLanding() {
     return onAuthStateChanged(auth, (u) => setUser(u || null));
   }, [campaign]);
 
-  // Live profile: shows Premium as soon as the payment is confirmed (Yearly is switched on by the webhook)
+  // Live profile: shows Premium as soon as the payment is confirmed (Monthly and Yearly are switched on by the webhook)
   useEffect(() => {
     if (!user) return undefined;
     return onSnapshot(doc(db, 'users', user.uid), (snap) => {
       const data = snap.exists() ? snap.data() : null;
       setProfileState({ uid: user.uid, data });
-      if (waitingYearlyRef.current && data?.isPremium === true) {
-        waitingYearlyRef.current = false;
-        setWaitingYearly(false);
+      if (waitingSubRef.current && data?.isPremium === true) {
+        const bought = waitingSubRef.current;
+        waitingSubRef.current = null;
+        setWaitingSub(false);
         setStep('done');
         track('paid', campaign);
+        track(`paid_${bought}`, campaign);
       }
     }, () => {});
   }, [user, campaign]);
@@ -251,6 +255,7 @@ export default function PremiumLanding() {
           if (!c.ok) throw new Error(out.error || `HTTP error ${c.status}`);
           if (out.oldSubscription === 'cancel_failed') say('warn', 'We could not stop your old subscription automatically. Please write to admin@fireapps.in and we will cancel it.');
           track('paid', campaign);
+          track('paid_lifetime', campaign);
           setStep('done');
         } catch (e) {
           reportCrash({ message: `Landing Lifetime confirm error: ${e?.message || 'Unknown'}`, stack: e?.stack || null, source: 'PremiumLanding.jsx:confirm', type: 'billing_error' });
@@ -263,45 +268,48 @@ export default function PremiumLanding() {
     };
   };
 
-  const payYearly = async () => {
+  const paySubscription = async (tier) => {
     const token = await auth.currentUser.getIdToken();
     const r = await fetch('/api/createSubscription', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ planTier: 'yearly', userUid: auth.currentUser.uid }),
+      body: JSON.stringify({ planTier: tier, userUid: auth.currentUser.uid }),
     });
     const out = await r.json().catch(() => ({}));
     if (!r.ok || !out.subscriptionId) throw new Error(out.error || `HTTP error ${r.status}`);
     return {
-      key: RAZORPAY_KEY, subscription_id: out.subscriptionId, description: 'Premium Yearly · renews each year',
-      handler: () => { waitingYearlyRef.current = true; setWaitingYearly(true); say('info', 'Payment authorised. Switching on Premium…'); },
+      key: RAZORPAY_KEY, subscription_id: out.subscriptionId, description: tier === 'monthly' ? `Premium Monthly · ₹${MONTHLY_INR} each month` : 'Premium Yearly · renews each year',
+      handler: () => { waitingSubRef.current = tier; setWaitingSub(true); say('info', 'Payment authorised. Switching on Premium…'); },
     };
   };
 
   // ctx lets the sign-in step pass fresh account details before React state has caught up
   const startPayment = async (ctx = {}) => {
     setNotice(null);
-    if (!auth.currentUser) { pendingPay.current = true; setStep('signin'); setTimeout(() => signinRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); return; }
+    const chosen = ctx.plan || plan;
+    setPlan(chosen);
+    if (!auth.currentUser) { pendingPay.current = chosen; setStep('signin'); setTimeout(() => signinRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); return; }
     const o = ctx.offer || offer;
     const hasLifetime = ctx.offer ? Boolean(o?.hasLifetime) : isLifetime;
     const premiumNow = ctx.profile !== undefined ? ctx.profile?.isPremium === true : isPremium;
     if (hasLifetime) { setStep('done'); return; }
-    if (plan === 'yearly' && premiumNow) { say('info', 'You already have Premium. Lifetime is the only upgrade from here.'); setPlan('lifetime'); return; }
+    if (chosen !== 'lifetime' && premiumNow) { say('info', 'You already have Premium. Lifetime is the only upgrade from here.'); return; }
     if (!window.Razorpay) { say('error', 'The payment window could not load. Please check your connection and try again.'); return; }
     setBusy(true);
     try {
-      const opts = plan === 'yearly' ? await payYearly() : await payLifetime(Boolean(o?.canUpgrade));
+      const opts = chosen === 'lifetime' ? await payLifetime(Boolean(o?.canUpgrade)) : await paySubscription(chosen);
       track('checkout', campaign);
+      track(`checkout_${chosen}`, campaign);
       const rzp = new window.Razorpay({
         ...opts,
         name: 'Monthly Planner Premium',
         image: '/logo.png',
-        notes: { firebase_user_uid: auth.currentUser.uid, product: plan === 'yearly' ? 'yearly' : 'lifetime', source: campaign.source, campaign: campaign.campaign },
+        notes: { firebase_user_uid: auth.currentUser.uid, product: chosen, source: campaign.source, campaign: campaign.campaign },
         prefill: { name: (ctx.profile || profile)?.username || auth.currentUser.displayName || '', email: auth.currentUser.email || '' },
         theme: { color: '#207585' },
       });
       rzp.on('payment.failed', (resp) => {
         const e = resp?.error || {};
-        reportCrash({ message: `Landing ${plan} payment failed: [${e.code || ''}/${e.reason || ''}] ${e.description || 'Unknown'}`, stack: null, source: 'PremiumLanding.jsx:payment.failed', type: 'billing_error' });
+        reportCrash({ message: `Landing ${chosen} payment failed: [${e.code || ''}/${e.reason || ''}] ${e.description || 'Unknown'}`, stack: null, source: 'PremiumLanding.jsx:payment.failed', type: 'billing_error' });
         say('error', `Your payment didn't go through${e.description ? `: ${e.description}` : '.'} If money left your account, your bank returns it within 5–7 working days.`);
       });
       rzp.open();
@@ -317,11 +325,12 @@ export default function PremiumLanding() {
     const prof = await ensureProfile(u, { name, method });
     track('signin', campaign);
     if (pendingPay.current) {
-      pendingPay.current = false;
+      const chosen = pendingPay.current;
+      pendingPay.current = null;
       const o = await fetchOffer(u);
       if (o) setOffer(o);
       setStep('offer');
-      await startPayment({ offer: o, profile: prof });
+      await startPayment({ offer: o, profile: prof, plan: chosen });
     }
   };
 
@@ -336,7 +345,6 @@ export default function PremiumLanding() {
         say('error', IN_APP ? `Google sign-in doesn't work inside ${APP_NAME}. Use email below, or open this page in your browser.` : 'Google sign-in did not finish. Please try again or use email.');
         setEmailMode('signup');
       }
-      pendingPay.current = false;
     } finally { setBusy(false); }
   };
 
@@ -354,7 +362,6 @@ export default function PremiumLanding() {
         await signedIn(res.user, 'Email/Password');
       }
     } catch (e) {
-      pendingPay.current = false;
       const msg = {
         local: e.message,
         'auth/email-already-in-use': 'This email already has an account. Switch to “I have an account” and sign in.',
@@ -376,8 +383,6 @@ export default function PremiumLanding() {
     catch { say('error', 'Could not send the reset email. Check the address and try again.'); }
   };
 
-  const onPlanClick = (id) => { setPlan(id); setNotice(null); };
-
   // ── Done: Premium is on; send them to the right place ──
   if (step === 'done' || (isLifetime && step !== 'signin' && user)) {
     const email = user?.email || 'your account';
@@ -391,7 +396,7 @@ export default function PremiumLanding() {
           {notice && <p className={`lp-notice is-${notice.tone}`} role="status">{notice.text}</p>}
           {IS_ANDROID ? (
             <>
-              <PlayBadge href={playUrl(campaign)} />
+              <PlayBadge href={playUrl(campaign)} onClick={() => track('play', campaign)} />
               <p className="lp-small">Open the app and sign in with <strong>{email}</strong>{isEmailAccount ? ' using “Sign in with email” and the same password' : ' using Google'}. Premium will be there.</p>
               <a className="lp-link" href="/">Or use it in the browser</a>
             </>
@@ -406,14 +411,8 @@ export default function PremiumLanding() {
     );
   }
 
-  const lifetimeCard = (
-    <button type="button" role="radio" aria-checked={plan === 'lifetime'} className={`lp-plan is-main ${plan === 'lifetime' ? 'is-selected' : ''}`} onClick={() => onPlanClick('lifetime')}>
-      <span className="lp-plan-flag">{upgrade ? 'Yearly member price' : offer?.foundingOpen === false ? 'Pay once' : `Early bird${offer ? ` · ${offer.foundingLeft} left` : ''}`}</span>
-      <span className="lp-plan-name">Lifetime</span>
-      <span className="lp-plan-price">₹{lifetimePrice}{wasPrice ? <s>₹{wasPrice}</s> : null}</span>
-      <span className="lp-plan-sub">Pay once · Premium forever · no autopay</span>
-    </button>
-  );
+  const payLocked = busy || waitingSub;
+  const lifetimeNote = upgrade ? 'Yearly member price' : 'once, forever';
 
   return (
     <main className="lp">
@@ -432,31 +431,41 @@ export default function PremiumLanding() {
         <span className="lp-kicker">🎯 New year, one simple grid</span>
         <h1>Build habits that last all year.</h1>
         <p className="lp-lead">See your whole month at a glance. Tick off habits, keep streaks, and stay on track well past January.</p>
-        <GridPreview />
       </section>
 
       <section className="lp-card" aria-labelledby="lp-plans-title">
-        <h2 id="lp-plans-title">Get Premium</h2>
-        {offer?.foundingOpen && !upgrade && (
-          <p className="lp-urgency">⏳ Early bird price ends in <strong>{daysLeft} day{daysLeft === 1 ? '' : 's'}</strong> or when {offer.foundingLeft} more seats are gone.</p>
-        )}
-        <div className="lp-plans" role="radiogroup" aria-label="Choose a plan">
-          {lifetimeCard}
-          {!isPremium && (
-            <button type="button" role="radio" aria-checked={plan === 'yearly'} className={`lp-plan ${plan === 'yearly' ? 'is-selected' : ''}`} onClick={() => onPlanClick('yearly')}>
-              <span className="lp-plan-name">Yearly</span>
-              <span className="lp-plan-price">₹{YEARLY_INR}<small>/ year</small></span>
-              <span className="lp-plan-sub">Renews each year · cancel anytime</span>
+        <h2 id="lp-plans-title">{isPremium ? 'Keep Premium forever' : 'Get Premium'}</h2>
+        {isPremium ? (
+          <button type="button" className="lp-cta" onClick={() => startPayment({ plan: 'lifetime' })} disabled={payLocked}>
+            {busy ? 'Opening payment…' : `Get Lifetime · ₹${lifetimePrice} once`}
+          </button>
+        ) : (
+          <>
+            <button type="button" className="lp-deal" onClick={() => startPayment({ plan: 'monthly' })} disabled={payLocked}>
+              <span className="lp-deal-flag">Special deal</span>
+              <span className="lp-deal-price">₹{MONTHLY_INR}<small>/ month</small></span>
+              <span className="lp-deal-go">{waitingSub ? 'Switching on Premium…' : busy ? 'Opening payment…' : 'Start Premium now →'}</span>
             </button>
-          )}
-        </div>
+            <p className="lp-small lp-center lp-deal-note">Everything in Premium · renews monthly · cancel anytime</p>
+            <div className="lp-alt">
+              <button type="button" onClick={() => startPayment({ plan: 'yearly' })} disabled={payLocked}>
+                <strong>₹{YEARLY_INR}<small> / year</small></strong><span>Yearly</span>
+              </button>
+              <button type="button" onClick={() => startPayment({ plan: 'lifetime' })} disabled={payLocked}>
+                <strong>₹{lifetimePrice}{wasPrice ? <s>₹{wasPrice}</s> : null}</strong><span>Lifetime · {lifetimeNote}</span>
+              </button>
+            </div>
+          </>
+        )}
+        {offer?.foundingOpen && !upgrade && (
+          <p className="lp-small lp-center">Lifetime early bird price: {daysLeft} day{daysLeft === 1 ? '' : 's'} left</p>
+        )}
         {notice && step === 'offer' && <p className={`lp-notice is-${notice.tone}`} role="status">{notice.text}</p>}
-        <button type="button" className="lp-cta" onClick={() => startPayment()} disabled={busy || waitingYearly}>
-          {waitingYearly ? 'Switching on Premium…' : busy ? 'Opening payment…'
-            : plan === 'lifetime' ? `Get Lifetime · ₹${lifetimePrice} once` : `Get Yearly · ₹${YEARLY_INR} / year`}
-        </button>
         <p className="lp-small lp-center">UPI, cards and net banking via Razorpay · {user ? `Signed in as ${user.email}` : 'You’ll create a free account first'}</p>
+        <a className="lp-link" href={IS_ANDROID ? playUrl(campaign) : '/'} onClick={IS_ANDROID ? () => track('play', campaign) : undefined}>Or try it free first</a>
       </section>
+
+      {step !== 'signin' && <GridPreview />}
 
       {step === 'signin' && !user && (
         <section className="lp-card lp-signin" ref={signinRef} aria-labelledby="lp-signin-title">
@@ -519,7 +528,7 @@ export default function PremiumLanding() {
       </section>
 
       <footer className="lp-foot">
-        <a href={IS_ANDROID ? playUrl(campaign) : '/'}>Try it free first</a>
+        <a href={IS_ANDROID ? playUrl(campaign) : '/'} onClick={IS_ANDROID ? () => track('play', campaign) : undefined}>Try it free first</a>
         <span>·</span><a href="/terms/index.html">Terms</a>
         <span>·</span><a href="/privacy/index.html">Privacy</a>
         <span>·</span><a href="mailto:admin@fireapps.in">admin@fireapps.in</a>

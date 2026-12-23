@@ -5,6 +5,7 @@ import { timeAgo, fmtDate } from '../format';
 import { IconRefresh } from '../icons';
 import { CHART } from '../chartTheme';
 import ChartTip from './ChartTip';
+import BioLinks from './BioLinks';
 
 const PLATFORMS = [
   { id: 'instagram', name: 'Instagram', visits: 'Profile visits' },
@@ -305,6 +306,8 @@ export default function SocialPage({ isDarkMode }) {
       <div className="ad-soc-grid">
         {PLATFORMS.map((p) => <PlatformCard key={p.id} p={p} data={latest?.platforms?.[p.id]} status={latest?.status?.[p.id]} growth={data.growth} span={span} />)}
       </div>
+
+      <BioLinks span={span} />
 
       {posts.length > 0 && (
         <section className="ad-card" aria-labelledby="ad-soc-chart">

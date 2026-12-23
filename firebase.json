@@ -66,6 +66,18 @@
         ]
       }
     ],
+    "redirects": [
+      {
+        "source": "/ig",
+        "destination": "/premium?utm_source=instagram&utm_medium=bio&utm_campaign=bio_instagram",
+        "type": 302
+      },
+      {
+        "source": "/yt",
+        "destination": "/premium?utm_source=youtube&utm_medium=bio&utm_campaign=bio_youtube",
+        "type": 302
+      }
+    ],
     "rewrites": [
       {
         "source": "/api/createSubscription",
