@@ -220,8 +220,18 @@
     "notes": "Daily Tasks home screen widget; Lifetime plan shows at once in the Premium window.",
     "fileName": "app-release.aab",
     "fileSize": "6.67 MB",
-    "playTrack": "internal",
+    "playTrack": "production",
     "status": "built",
     "timestamp": "2026-12-21T09:24:58.489Z"
+  },
+  {
+    "versionName": "1.0.26",
+    "versionCode": 27,
+    "notes": "Clearer sign-in messages for lost connection, wrong password and too many attempts; Firebase attempt-limit blocks no longer reported as errors.",
+    "fileName": "app-release.aab",
+    "fileSize": "6.67 MB",
+    "playTrack": "internal",
+    "status": "built",
+    "timestamp": "2026-12-26T13:38:03.041Z"
   }
 ]

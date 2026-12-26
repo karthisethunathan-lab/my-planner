@@ -77,7 +77,13 @@ const AuthScreen = ({ onContinueAsGuest, initialIsSignUp }) => {
     } catch (error) {
       console.error(error);
       if (error.code === 'auth/email-already-in-use') setErrorMessage('This email is already registered.');
-      else if (error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') setErrorMessage('Incorrect email or password.');
+      else if (error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') setErrorMessage('Incorrect email or password. If you joined with Google, tap Continue with Google.');
+      // Firebase's own protection against password guessing, not a crash: tell the person, don't report it
+      else if (error.code === 'auth/too-many-requests') {
+        setErrorMessage(isSignUp
+          ? 'Too many attempts. Wait a few minutes and try again, or use Continue with Google.'
+          : 'Too many attempts. Wait a few minutes and try again, tap Forgot? to reset your password, or use Continue with Google.');
+      }
       else if (error.code === 'auth/weak-password') setErrorMessage('Password must be at least 6 characters.');
       else if (isConnectionError(error)) {
         setErrorMessage("Couldn't reach the sign-in server. Check your internet connection and try again.");
@@ -185,7 +191,7 @@ const AuthScreen = ({ onContinueAsGuest, initialIsSignUp }) => {
       if (error.code === 'auth/unauthorized-domain') {
         setErrorMessage('Domain not authorized. Please add this domain to Firebase Console > Authentication > Settings > Authorized domains.');
       } else if (isNetworkError) {
-        setErrorMessage("Couldn't reach Google. Check your internet connection and tap Sign in with Google again.");
+        setErrorMessage("Couldn't reach Google. Check your internet connection and tap Continue with Google again.");
       } else if (!isUserCancellation) {
         setErrorMessage(error.message || 'Google Sign-In failed. Please try again.');
       }
